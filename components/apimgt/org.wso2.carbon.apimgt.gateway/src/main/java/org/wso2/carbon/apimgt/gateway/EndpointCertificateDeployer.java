@@ -105,11 +105,10 @@ public class EndpointCertificateDeployer {
                 PrivilegedCarbonContext.getThreadLocalCarbonContext().setTenantDomain(tenantDomain, true);
                 tenantFlowStarted = true;
                 synchronized (certificateManager) {
-                    for (CertificateMetadataDTO certificateMetadataDTO : certificateMetadataDTOList) {
-                        CertificateManagerImpl.getInstance()
-                                .addCertificateToGateway(certificateMetadataDTO.getCertificate(),
-                                        certificateMetadataDTO.getAlias());
-                    }
+                    // Read the trust store once, apply all certificates in memory, and persist once - instead of
+                    // one read-modify-write cycle per certificate - so a startup resync of many certificates
+                    // triggers a single dynamic SSL profile reload window instead of one per certificate.
+                    CertificateManagerImpl.getInstance().addAllTenantCertificatesToGateway(certificateMetadataDTOList);
                 }
             } finally {
                 if (tenantFlowStarted) {
