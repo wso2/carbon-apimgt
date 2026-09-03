@@ -43,6 +43,7 @@ import org.wso2.carbon.context.PrivilegedCarbonContext;
 import java.io.IOException;
 import java.lang.reflect.Type;
 import java.net.URL;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -203,15 +204,21 @@ public class EndpointCertificateDeployer {
         }.getType();
         certificateMetadataDTOList = new Gson().fromJson(content, listType);
         synchronized (certificateManager) {
+            // Resolve each certificate's tenant-specific alias up front, then persist the whole batch in a
+            // single read-modify-write cycle instead of one per certificate - so a startup resync of many
+            // certificates across organizations triggers a single dynamic SSL profile reload window instead
+            // of one per certificate.
+            List<CertificateMetadataDTO> resolvedCertificates = new ArrayList<>();
             for (CertificateMetadataDTO certificateMetadataDTO : certificateMetadataDTOList) {
                 String organization = certificateMetadataDTO.getOrganization();
                 if (StringUtils.isNotEmpty(organization)) {
                     if (TenantUtils.isTenantAvailable(organization)) {
                         int tenantId = APIUtil.getTenantIdFromTenantDomain(organization);
                         if (tenantId != -1) {
-                            CertificateManagerImpl.getInstance()
-                                    .addAllCertificateToGateway(certificateMetadataDTO.getCertificate(),
-                                            certificateMetadataDTO.getAlias(), tenantId);
+                            CertificateMetadataDTO resolvedCertificate = new CertificateMetadataDTO();
+                            resolvedCertificate.setCertificate(certificateMetadataDTO.getCertificate());
+                            resolvedCertificate.setAlias(certificateMetadataDTO.getAlias() + "_" + tenantId);
+                            resolvedCertificates.add(resolvedCertificate);
                         }
                     } else {
                         if (log.isDebugEnabled()) {
@@ -226,6 +233,9 @@ public class EndpointCertificateDeployer {
                                 " as the tenant domain is not available or not valid: " + organization);
                     }
                 }
+            }
+            if (!resolvedCertificates.isEmpty()) {
+                CertificateManagerImpl.getInstance().addAllOrgCertificatesToGateway(resolvedCertificates);
             }
         }
     }

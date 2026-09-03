@@ -1050,7 +1050,27 @@ public class CertificateMgtUtils {
         //add cert to sender profile truststore
         try {
             TrustStoreDTO trustStoreDTO = getSenderProfileTrustStore();
-            addCertificatesToTrustStore(trustStoreDTO, certificateMetadataDTOList);
+            addCertificatesToTrustStore(trustStoreDTO, certificateMetadataDTOList, true);
+        } catch (FileNotFoundException | XMLStreamException e) {
+            log.error("Error reading/writing to the truststore file.", e);
+        } catch (CertificateManagementException e) {
+            log.error("Error while storing certificates to the truststore file.", e);
+        }
+    }
+
+    /**
+     * Adds a batch of certificates whose aliases are already fully resolved by the caller (e.g. spanning
+     * multiple organizations/tenants, each already suffixed with its own tenant id) to the sender trust store
+     * in a single read-modify-write cycle. Unlike {@link #deployTenantCertsToGatewaySenderInABatch}, no
+     * additional ambient-tenant suffix is appended here, since a single batch call can span more than one
+     * tenant and there is no single ambient tenant that would be correct for every entry.
+     *
+     * @param certificateMetadataDTOList certificates with already-resolved, final aliases.
+     */
+    public void deployOrgCertsToGatewaySenderInABatch(List<CertificateMetadataDTO> certificateMetadataDTOList) {
+        try {
+            TrustStoreDTO trustStoreDTO = getSenderProfileTrustStore();
+            addCertificatesToTrustStore(trustStoreDTO, certificateMetadataDTOList, false);
         } catch (FileNotFoundException | XMLStreamException e) {
             log.error("Error reading/writing to the truststore file.", e);
         } catch (CertificateManagementException e) {
@@ -1059,7 +1079,8 @@ public class CertificateMgtUtils {
     }
 
     private void addCertificatesToTrustStore(TrustStoreDTO trustStoreDTO,
-                                             List<CertificateMetadataDTO> certificateMetadataDTOList) throws CertificateManagementException {
+                                             List<CertificateMetadataDTO> certificateMetadataDTOList,
+                                             boolean applyAmbientTenantSuffix) throws CertificateManagementException {
         //Read the client-truststore.jks into a KeyStore.
         File trustStoreFile = new File(trustStoreDTO.getLocation());
         int loggedInTenantId = CarbonContext.getThreadLocalCarbonContext().getTenantId();
@@ -1071,7 +1092,7 @@ public class CertificateMgtUtils {
             for (CertificateMetadataDTO dto : certificateMetadataDTOList) {
                 base64Cert = dto.getCertificate();
                 alias = dto.getAlias();
-                if (loggedInTenantId != MultitenantConstants.SUPER_TENANT_ID) {
+                if (applyAmbientTenantSuffix && loggedInTenantId != MultitenantConstants.SUPER_TENANT_ID) {
                     alias = alias + "_" + loggedInTenantId;
                 }
 
