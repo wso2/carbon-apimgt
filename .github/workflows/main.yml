@@ -25,11 +25,11 @@ jobs:
       - name: Show hosts
         run: cat /etc/hosts
       - name: Checkout master
-        uses: actions/checkout@v3
+        uses: actions/checkout@v7
         with:
           fetch-depth: '10'
       - name: Set up JDK 21
-        uses: actions/setup-java@v2
+        uses: actions/setup-java@v6
         with:
           java-version: 21
           distribution: 'temurin'
@@ -37,7 +37,7 @@ jobs:
         with:
           node-version: '14.x'
       - name: Cache Maven packages
-        uses: actions/cache@v3
+        uses: actions/cache@v6
         with:
           path: ~/.m2
           key: ${{ runner.os }}-m2
@@ -85,6 +85,8 @@ jobs:
   v2-build-images:
     needs: build-carbon
     runs-on: codebuild-wso2_carbon-apimgt-${{ github.run_id }}-${{ github.run_attempt }}
+    outputs:
+      product-apim-sha: ${{ steps.product-apim-checkout.outputs.commit }}
     env:
       V2_DIR: product-apim/all-in-one-apim/modules/integration-v2
     steps:
@@ -92,20 +94,22 @@ jobs:
         run: hostname
       - name: Fix host entry
         run: sudo echo "127.0.0.1 $(hostname)" | sudo tee -a /etc/hosts
+      # The test jobs check out this commit, so their sources match the images and staging built here.
       - name: Checkout Product-APIM
-        uses: actions/checkout@v3
+        id: product-apim-checkout
+        uses: actions/checkout@v7
         with:
           repository: wso2/product-apim
           ref: refs/heads/master
           fetch-depth: '10'
           path: product-apim
       - name: Set up JDK 21
-        uses: actions/setup-java@v2
+        uses: actions/setup-java@v6
         with:
           java-version: 21
           distribution: 'temurin'
       - name: Cache Maven repository
-        uses: actions/cache@v3
+        uses: actions/cache@v6
         with:
           path: ~/.m2
           key: m2-v2-${{ github.run_id }}
@@ -198,23 +202,23 @@ jobs:
         run: cat /etc/hosts
       # carbon-apimgt sources let Codecov map the integration coverage report onto this repository.
       - name: Checkout master
-        uses: actions/checkout@v3
+        uses: actions/checkout@v7
         with:
           fetch-depth: '10'
       - name: Checkout Product-APIM
-        uses: actions/checkout@v3
+        uses: actions/checkout@v7
         with:
           repository: wso2/product-apim
-          ref: refs/heads/master
+          ref: ${{ needs.v2-build-images.outputs.product-apim-sha }}
           fetch-depth: '10'
           path: product-apim
       - name: Set up JDK 21
-        uses: actions/setup-java@v2
+        uses: actions/setup-java@v6
         with:
           java-version: 21
           distribution: 'temurin'
       - name: Restore Maven repository
-        uses: actions/cache@v3
+        uses: actions/cache@v6
         with:
           path: ~/.m2
           key: m2-v2-${{ github.run_id }}
@@ -352,11 +356,11 @@ jobs:
       - name: Show hosts
         run: cat /etc/hosts
       - name: Checkout master
-        uses: actions/checkout@v3
+        uses: actions/checkout@v7
         with:
           fetch-depth: '10'
       - name: Set up JDK 21
-        uses: actions/setup-java@v2
+        uses: actions/setup-java@v6
         with:
           java-version: 21
           distribution: 'temurin'
@@ -364,7 +368,7 @@ jobs:
         with:
           node-version: '14.x'
       - name: Cache maven packages
-        uses: actions/cache@v3
+        uses: actions/cache@v6
         with:
           path: ~/.m2
           key: ${{ runner.os }}-m2
@@ -377,7 +381,7 @@ jobs:
         run: |
           echo $(cat ../CARBON_APIMGT_VERSION_FILE)
       - name: Checkout Product-APIM
-        uses: actions/checkout@v3
+        uses: actions/checkout@v7
         with:
           repository: wso2/product-apim
           ref: refs/heads/master
