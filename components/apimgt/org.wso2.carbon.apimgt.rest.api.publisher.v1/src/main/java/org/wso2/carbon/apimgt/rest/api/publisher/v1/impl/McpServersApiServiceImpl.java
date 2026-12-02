@@ -711,6 +711,7 @@ public class McpServersApiServiceImpl implements McpServersApiService {
             throws APIManagementException {
 
         APIProvider apiProvider = RestApiCommonUtil.getLoggedInUserProvider();
+        validateMCPServerRetrieval(apiProvider, mcpServerId, RestApiUtil.getValidatedOrganization(messageContext));
         List<APIRevisionDeployment> apiRevisionDeploymentsList = apiProvider.getAPIRevisionsDeploymentList(mcpServerId);
 
         List<APIRevisionDeploymentDTO> apiRevisionDeploymentDTOS = new ArrayList<>();
@@ -733,8 +734,9 @@ public class McpServersApiServiceImpl implements McpServersApiService {
     public Response getMCPServerRevisions(String mcpServerId, String query, MessageContext messageContext)
             throws APIManagementException {
 
+        APIProvider apiProvider = RestApiCommonUtil.getLoggedInUserProvider();
+        validateMCPServerRetrieval(apiProvider, mcpServerId, RestApiUtil.getValidatedOrganization(messageContext));
         try {
-            APIProvider apiProvider = RestApiCommonUtil.getLoggedInUserProvider();
             APIRevisionListDTO apiRevisionListDTO;
             List<APIRevision> apiRevisions = apiProvider.getAPIRevisions(mcpServerId);
             List<APIRevision> apiRevisionsList = ApisApiServiceImplUtils.filterAPIRevisionsByDeploymentStatus(query,
@@ -3233,6 +3235,31 @@ public class McpServersApiServiceImpl implements McpServersApiService {
      * @param e Exception to check.
      * @return true if the exception is an authorization failure, false otherwise.
      */
+    /**
+     * Retrieves the MCP server in the given organization for the logged-in user, as GET /mcp-servers/{mcpServerId}
+     * does, and maps not found and forbidden errors to 404 and 403 responses.
+     *
+     * @param apiProvider  API provider of the logged-in user
+     * @param mcpServerId  UUID of the MCP server
+     * @param organization organization of the logged-in user
+     * @throws APIManagementException if an error occurs while retrieving the MCP server
+     */
+    private void validateMCPServerRetrieval(APIProvider apiProvider, String mcpServerId, String organization)
+            throws APIManagementException {
+        try {
+            apiProvider.getAPIbyUUID(mcpServerId, organization, APIConstants.API_TYPE_MCP);
+        } catch (APIManagementException e) {
+            if (RestApiUtil.isDueToResourceNotFound(e) || RestApiUtil.isDueToAuthorizationFailure(e)) {
+                RestApiUtil.handleResourceNotFoundError(RestApiConstants.RESOURCE_MCP_SERVER, mcpServerId, e, log);
+            } else if (isAuthorizationFailure(e)) {
+                RestApiUtil.handleAuthorizationFailure(
+                        "User is not authorized to access the MCP server: " + mcpServerId, e, log);
+            } else {
+                throw e;
+            }
+        }
+    }
+
     private boolean isAuthorizationFailure(Exception e) {
 
         String errorMessage = e.getMessage();

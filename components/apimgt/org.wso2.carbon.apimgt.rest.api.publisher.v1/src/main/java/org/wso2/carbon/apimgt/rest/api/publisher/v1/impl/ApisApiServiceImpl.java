@@ -4327,6 +4327,31 @@ public class ApisApiServiceImpl implements ApisApiService {
      * @param e Exception object.
      * @return true if the the exception is caused due to authorization failure.
      */
+    /**
+     * Retrieves the API in the given organization for the logged-in user, as GET /apis/{apiId} does, and maps
+     * not found and forbidden errors to 404 and 403 responses.
+     *
+     * @param apiProvider  API provider of the logged-in user
+     * @param apiId        UUID of the API
+     * @param organization organization of the logged-in user
+     * @throws APIManagementException if an error occurs while retrieving the API
+     */
+    private void validateAPIRetrieval(APIProvider apiProvider, String apiId, String organization)
+            throws APIManagementException {
+        try {
+            apiProvider.getAPIbyUUID(apiId, organization, APIConstants.API_IDENTIFIER_TYPE);
+        } catch (APIManagementException e) {
+            if (RestApiUtil.isDueToResourceNotFound(e) || RestApiUtil.isDueToAuthorizationFailure(e)) {
+                RestApiUtil.handleResourceNotFoundError(RestApiConstants.RESOURCE_API, apiId, e, log);
+            } else if (isAuthorizationFailure(e)) {
+                RestApiUtil.handleAuthorizationFailure("User is not authorized to access the API: " + apiId, e,
+                        log);
+            } else {
+                throw e;
+            }
+        }
+    }
+
     private boolean isAuthorizationFailure(Exception e) {
         String errorMessage = e.getMessage();
         return errorMessage != null && errorMessage.contains(APIConstants.UN_AUTHORIZED_ERROR_MESSAGE);
@@ -4341,9 +4366,11 @@ public class ApisApiServiceImpl implements ApisApiService {
      * @return response containing list of API revisions
      */
     @Override
-    public Response getAPIRevisions(String apiId, String query, MessageContext messageContext) {
+    public Response getAPIRevisions(String apiId, String query, MessageContext messageContext)
+            throws APIManagementException {
+        APIProvider apiProvider = RestApiCommonUtil.getLoggedInUserProvider();
+        validateAPIRetrieval(apiProvider, apiId, RestApiUtil.getValidatedOrganization(messageContext));
         try {
-            APIProvider apiProvider = RestApiCommonUtil.getLoggedInUserProvider();
             APIRevisionListDTO apiRevisionListDTO;
             List<APIRevision> apiRevisions = apiProvider.getAPIRevisions(apiId);
             List<APIRevision> apiRevisionsList = ApisApiServiceImplUtils.filterAPIRevisionsByDeploymentStatus(query, apiRevisions);
@@ -4612,6 +4639,7 @@ public class ApisApiServiceImpl implements ApisApiService {
     @Override
     public Response getAPIRevisionDeployments(String apiId, MessageContext messageContext) throws APIManagementException {
         APIProvider apiProvider = RestApiCommonUtil.getLoggedInUserProvider();
+        validateAPIRetrieval(apiProvider, apiId, RestApiUtil.getValidatedOrganization(messageContext));
         List<APIRevisionDeployment> apiRevisionDeploymentsList = apiProvider.getAPIRevisionsDeploymentList(apiId);
 
         List<APIRevisionDeploymentDTO> apiRevisionDeploymentDTOS = new ArrayList<>();
@@ -4734,6 +4762,9 @@ public class ApisApiServiceImpl implements ApisApiService {
             apiProvider.cleanupAPIRevisionDeploymentWorkflows(apiId, externalRef);
             return Response.ok().build();
         } catch (APIManagementException e) {
+            if (RestApiUtil.isDueToResourceNotFound(e)) {
+                RestApiUtil.handleResourceNotFoundError(e.getMessage(), e, log);
+            }
             String errorMessage = "Error while deleting task ";
             RestApiUtil.handleInternalServerError(errorMessage, e, log);
         }

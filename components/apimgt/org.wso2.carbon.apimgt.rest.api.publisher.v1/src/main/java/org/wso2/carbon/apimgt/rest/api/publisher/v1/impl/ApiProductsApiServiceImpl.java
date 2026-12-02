@@ -897,6 +897,26 @@ public class ApiProductsApiServiceImpl implements ApiProductsApiService {
      * @throws APIManagementException if the artifact corresponding to the given id is not found or it's not an API
      *                                Product ID
      */
+    /**
+     * Retrieves the API Product in the given organization for the logged-in user, as GET /api-products/{id} does,
+     * and maps not found and forbidden errors to 404 and 403 responses.
+     */
+    private void validateAPIProductRetrieval(APIProvider apiProvider, String apiProductId, String organization)
+            throws APIManagementException {
+        try {
+            apiProvider.getAPIProductbyUUID(apiProductId, organization);
+        } catch (APIManagementException e) {
+            if (RestApiUtil.isDueToResourceNotFound(e) || RestApiUtil.isDueToAuthorizationFailure(e)) {
+                RestApiUtil.handleResourceNotFoundError(RestApiConstants.RESOURCE_API_PRODUCT, apiProductId, e, log);
+            } else if (isAuthorizationFailure(e)) {
+                RestApiUtil.handleAuthorizationFailure("User is not authorized to access the API Product: "
+                        + apiProductId, e, log);
+            } else {
+                throw e;
+            }
+        }
+    }
+
     private void validateAPIProduct(String apiProductId) throws APIManagementException {
         APIProvider apiProvider = RestApiCommonUtil.getLoggedInUserProvider();
         APIInfo apiInfo = apiProvider.getAPIInfoByUUID(apiProductId);
@@ -1013,6 +1033,7 @@ public class ApiProductsApiServiceImpl implements ApiProductsApiService {
                                                      MessageContext messageContext) throws APIManagementException {
         APIProvider apiProvider = RestApiCommonUtil.getLoggedInUserProvider();
         validateAPIProduct(apiProductId);
+        validateAPIProductRetrieval(apiProvider, apiProductId, RestApiUtil.getValidatedOrganization(messageContext));
         List<APIRevisionDeployment> apiRevisionDeploymentsList = new ArrayList<>();
         List<APIRevision> apiRevisions = apiProvider.getAPIRevisions(apiProductId);
         for (APIRevision apiRevision : apiRevisions) {
@@ -1032,9 +1053,10 @@ public class ApiProductsApiServiceImpl implements ApiProductsApiService {
     @Override
     public Response getAPIProductRevisions(String apiProductId, String query,
                                            MessageContext messageContext) throws APIManagementException {
+        APIProvider apiProvider = RestApiCommonUtil.getLoggedInUserProvider();
+        validateAPIProduct(apiProductId);
+        validateAPIProductRetrieval(apiProvider, apiProductId, RestApiUtil.getValidatedOrganization(messageContext));
         try {
-            APIProvider apiProvider = RestApiCommonUtil.getLoggedInUserProvider();
-            validateAPIProduct(apiProductId);
             APIRevisionListDTO apiRevisionListDTO;
             List<APIRevision> apiRevisions = apiProvider.getAPIRevisions(apiProductId);
             apiRevisionListDTO = APIMappingUtil.fromListAPIRevisiontoDTO(
