@@ -3229,15 +3229,10 @@ public class McpServersApiServiceImpl implements McpServersApiService {
     }
 
     /**
-     * Checks if the exception is due to an authorization failure.
-     * This is determined by checking if the error message contains the unauthorized error message.
-     *
-     * @param e Exception to check.
-     * @return true if the exception is an authorization failure, false otherwise.
-     */
-    /**
-     * Retrieves the MCP server in the given organization for the logged-in user, as GET /mcp-servers/{mcpServerId}
-     * does, and maps not found and forbidden errors to 404 and 403 responses.
+     * Retrieves the MCP server in the given organization for the logged-in user, as
+     * GET /mcp-servers/{mcpServerId} does.
+     * A not found error or an AuthorizationFailedException is sent as a 404 response, and an error with the
+     * unauthorized error message is sent as a 403 response.
      *
      * @param apiProvider  API provider of the logged-in user
      * @param mcpServerId  UUID of the MCP server
@@ -3260,6 +3255,13 @@ public class McpServersApiServiceImpl implements McpServersApiService {
         }
     }
 
+    /**
+     * Checks if the exception is due to an authorization failure.
+     * This is determined by checking if the error message contains the unauthorized error message.
+     *
+     * @param e Exception to check.
+     * @return true if the exception is an authorization failure, false otherwise.
+     */
     private boolean isAuthorizationFailure(Exception e) {
 
         String errorMessage = e.getMessage();

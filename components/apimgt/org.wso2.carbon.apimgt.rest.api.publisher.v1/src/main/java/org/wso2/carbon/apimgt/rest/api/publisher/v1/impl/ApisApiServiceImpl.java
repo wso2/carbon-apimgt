@@ -4322,14 +4322,9 @@ public class ApisApiServiceImpl implements ApisApiService {
     }
 
     /**
-     * To check whether a particular exception is due to access control restriction.
-     *
-     * @param e Exception object.
-     * @return true if the the exception is caused due to authorization failure.
-     */
-    /**
-     * Retrieves the API in the given organization for the logged-in user, as GET /apis/{apiId} does, and maps
-     * not found and forbidden errors to 404 and 403 responses.
+     * Retrieves the API in the given organization for the logged-in user, as GET /apis/{apiId} does.
+     * A not found error or an AuthorizationFailedException is sent as a 404 response, and an error with the
+     * unauthorized error message is sent as a 403 response.
      *
      * @param apiProvider  API provider of the logged-in user
      * @param apiId        UUID of the API
@@ -4352,6 +4347,12 @@ public class ApisApiServiceImpl implements ApisApiService {
         }
     }
 
+    /**
+     * To check whether a particular exception is due to access control restriction.
+     *
+     * @param e Exception object.
+     * @return true if the the exception is caused due to authorization failure.
+     */
     private boolean isAuthorizationFailure(Exception e) {
         String errorMessage = e.getMessage();
         return errorMessage != null && errorMessage.contains(APIConstants.UN_AUTHORIZED_ERROR_MESSAGE);

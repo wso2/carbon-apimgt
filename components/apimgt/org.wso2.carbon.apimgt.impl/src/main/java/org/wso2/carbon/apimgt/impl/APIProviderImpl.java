@@ -8257,8 +8257,10 @@ class APIProviderImpl extends AbstractAPIManager implements APIProvider {
         wfDTO = apiMgtDAO.retrieveWorkflow(externalRef);
         if (wfDTO != null) {
             String revisionId = wfDTO.getWorkflowReference();
+            // The revision may already be deleted while its workflow is still pending. Allow the pending task
+            // cleanup in that case, and only reject a revision that exists under a different API.
             APIRevision apiRevision = apiMgtDAO.getRevisionByRevisionUUID(revisionId);
-            if (apiRevision == null || !isRevisionOfAPI(apiRevision, apiId)) {
+            if (apiRevision != null && !isRevisionOfAPI(apiRevision, apiId)) {
                 throw new APIMgtResourceNotFoundException(
                         "Couldn't retrieve existing API Revision with Revision UUID: " + revisionId,
                         ExceptionCodes.from(ExceptionCodes.API_REVISION_NOT_FOUND, revisionId));

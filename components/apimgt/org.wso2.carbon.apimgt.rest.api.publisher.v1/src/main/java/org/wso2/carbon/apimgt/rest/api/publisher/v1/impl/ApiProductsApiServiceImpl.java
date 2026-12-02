@@ -892,14 +892,15 @@ public class ApiProductsApiServiceImpl implements ApiProductsApiService {
     }
 
     /**
-     * Check whether the given API Product is indeed an API Product and not an API
-     * @param apiProductId the API Product ID to check
-     * @throws APIManagementException if the artifact corresponding to the given id is not found or it's not an API
-     *                                Product ID
-     */
-    /**
-     * Retrieves the API Product in the given organization for the logged-in user, as GET /api-products/{id} does,
-     * and maps not found and forbidden errors to 404 and 403 responses.
+     * Retrieves the API Product in the given organization for the logged-in user, as
+     * GET /api-products/{apiProductId} does.
+     * A not found error or an AuthorizationFailedException is sent as a 404 response, and an error with the
+     * unauthorized error message is sent as a 403 response.
+     *
+     * @param apiProvider  API provider of the logged-in user
+     * @param apiProductId UUID of the API Product
+     * @param organization organization of the logged-in user
+     * @throws APIManagementException if an error occurs while retrieving the API Product
      */
     private void validateAPIProductRetrieval(APIProvider apiProvider, String apiProductId, String organization)
             throws APIManagementException {
@@ -917,6 +918,12 @@ public class ApiProductsApiServiceImpl implements ApiProductsApiService {
         }
     }
 
+    /**
+     * Check whether the given API Product is indeed an API Product and not an API
+     * @param apiProductId the API Product ID to check
+     * @throws APIManagementException if the artifact corresponding to the given id is not found or it's not an API
+     *                                Product ID
+     */
     private void validateAPIProduct(String apiProductId) throws APIManagementException {
         APIProvider apiProvider = RestApiCommonUtil.getLoggedInUserProvider();
         APIInfo apiInfo = apiProvider.getAPIInfoByUUID(apiProductId);
