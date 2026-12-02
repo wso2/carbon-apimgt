@@ -7717,6 +7717,17 @@ class APIProviderImpl extends AbstractAPIManager implements APIProvider {
     }
 
     /**
+     * Checks whether the given revision belongs to the given API or API Product.
+     *
+     * @param apiRevision API Revision
+     * @param apiId       UUID of the API or API Product the operation is invoked on
+     * @return true if the revision was created for the given API or API Product
+     */
+    private static boolean isRevisionOfAPI(APIRevision apiRevision, String apiId) {
+        return apiId != null && apiId.equals(apiRevision.getApiUUID());
+    }
+
+    /**
      * Get the revision UUID from the Revision no and API UUID
      *
      * @param revisionNum revision number
@@ -7844,7 +7855,7 @@ class APIProviderImpl extends AbstractAPIManager implements APIProvider {
         }
 
         APIRevision apiRevision = apiMgtDAO.getRevisionByRevisionUUID(apiRevisionUUID);
-        if (apiRevision == null) {
+        if (apiRevision == null || !isRevisionOfAPI(apiRevision, apiId)) {
             throw new APIMgtResourceNotFoundException("Couldn't retrieve API Revision for UUID: " + apiRevisionUUID,
                     ExceptionCodes.from(ExceptionCodes.API_REVISION_NOT_FOUND, apiRevisionUUID));
         }
@@ -8246,6 +8257,12 @@ class APIProviderImpl extends AbstractAPIManager implements APIProvider {
         wfDTO = apiMgtDAO.retrieveWorkflow(externalRef);
         if (wfDTO != null) {
             String revisionId = wfDTO.getWorkflowReference();
+            APIRevision apiRevision = apiMgtDAO.getRevisionByRevisionUUID(revisionId);
+            if (apiRevision == null || !isRevisionOfAPI(apiRevision, apiId)) {
+                throw new APIMgtResourceNotFoundException(
+                        "Couldn't retrieve existing API Revision with Revision UUID: " + revisionId,
+                        ExceptionCodes.from(ExceptionCodes.API_REVISION_NOT_FOUND, revisionId));
+            }
             if (wfDTO.getStatus() == WorkflowStatus.APPROVED) {
                 throw new APIMgtResourceNotFoundException("Revision is already approved and deployed",
                         ExceptionCodes.from(ExceptionCodes.WORKFLOW_ALREADY_COMPLETED));
@@ -8287,7 +8304,7 @@ class APIProviderImpl extends AbstractAPIManager implements APIProvider {
                     + apiId, ExceptionCodes.from(ExceptionCodes.API_NOT_FOUND, apiId));
         }
         APIRevision apiRevision = apiMgtDAO.getRevisionByRevisionUUID(apiRevisionId);
-        if (apiRevision == null) {
+        if (apiRevision == null || !isRevisionOfAPI(apiRevision, apiId)) {
             throw new APIMgtResourceNotFoundException("Couldn't retrieve existing API Revision with Revision UUID: "
                     + apiRevisionId, ExceptionCodes.from(ExceptionCodes.API_REVISION_NOT_FOUND, apiRevisionId));
         }
@@ -8351,7 +8368,7 @@ class APIProviderImpl extends AbstractAPIManager implements APIProvider {
                     + apiId, ExceptionCodes.from(ExceptionCodes.API_NOT_FOUND, apiId));
         }
         APIRevision apiRevision = apiMgtDAO.getRevisionByRevisionUUID(apiRevisionId);
-        if (apiRevision == null) {
+        if (apiRevision == null || !isRevisionOfAPI(apiRevision, apiId)) {
             throw new APIMgtResourceNotFoundException("Couldn't retrieve existing API Revision with Revision UUID: "
                     + apiRevisionId, ExceptionCodes.from(ExceptionCodes.API_REVISION_NOT_FOUND, apiRevisionId));
         }
@@ -8443,7 +8460,7 @@ class APIProviderImpl extends AbstractAPIManager implements APIProvider {
                     + apiId, ExceptionCodes.from(ExceptionCodes.API_NOT_FOUND, apiId));
         }
         APIRevision apiRevision = apiMgtDAO.getRevisionByRevisionUUID(apiRevisionId);
-        if (apiRevision == null) {
+        if (apiRevision == null || !isRevisionOfAPI(apiRevision, apiId)) {
             throw new APIMgtResourceNotFoundException("Couldn't retrieve existing API Revision with Revision UUID: "
                     + apiRevisionId, ExceptionCodes.from(ExceptionCodes.API_REVISION_NOT_FOUND, apiRevisionId));
         }
@@ -8574,7 +8591,7 @@ class APIProviderImpl extends AbstractAPIManager implements APIProvider {
                     + apiId, ExceptionCodes.from(ExceptionCodes.API_NOT_FOUND, apiId));
         }
         APIRevision apiRevision = apiMgtDAO.getRevisionByRevisionUUID(apiRevisionId);
-        if (apiRevision == null) {
+        if (apiRevision == null || !isRevisionOfAPI(apiRevision, apiId)) {
             throw new APIMgtResourceNotFoundException("Couldn't retrieve existing API Revision with Revision UUID: "
                     + apiRevisionId, ExceptionCodes.from(ExceptionCodes.API_REVISION_NOT_FOUND, apiRevisionId));
         }
@@ -8768,7 +8785,7 @@ class APIProviderImpl extends AbstractAPIManager implements APIProvider {
                     + apiProductId, ExceptionCodes.from(ExceptionCodes.API_NOT_FOUND, apiProductId));
         }
         APIRevision apiRevision = apiMgtDAO.getRevisionByRevisionUUID(apiRevisionId);
-        if (apiRevision == null) {
+        if (apiRevision == null || !isRevisionOfAPI(apiRevision, apiProductId)) {
             throw new APIMgtResourceNotFoundException("Couldn't retrieve existing API Revision with Revision UUID: "
                     + apiRevisionId, ExceptionCodes.from(ExceptionCodes.API_REVISION_NOT_FOUND, apiRevisionId));
         }
@@ -8834,7 +8851,7 @@ class APIProviderImpl extends AbstractAPIManager implements APIProvider {
                     + apiProductId, ExceptionCodes.from(ExceptionCodes.API_NOT_FOUND, apiProductId));
         }
         APIRevision apiRevision = apiMgtDAO.getRevisionByRevisionUUID(apiRevisionId);
-        if (apiRevision == null) {
+        if (apiRevision == null || !isRevisionOfAPI(apiRevision, apiProductId)) {
             throw new APIMgtResourceNotFoundException("Couldn't retrieve existing API Revision with Revision UUID: "
                     + apiRevisionId, ExceptionCodes.from(ExceptionCodes.API_REVISION_NOT_FOUND, apiRevisionId));
         }
@@ -8868,7 +8885,7 @@ class APIProviderImpl extends AbstractAPIManager implements APIProvider {
                     + apiProductId, ExceptionCodes.from(ExceptionCodes.API_NOT_FOUND, apiProductId));
         }
         APIRevision apiRevision = apiMgtDAO.getRevisionByRevisionUUID(apiRevisionId);
-        if (apiRevision == null) {
+        if (apiRevision == null || !isRevisionOfAPI(apiRevision, apiProductId)) {
             throw new APIMgtResourceNotFoundException("Couldn't retrieve existing API Revision with Revision UUID: "
                     + apiRevisionId, ExceptionCodes.from(ExceptionCodes.API_REVISION_NOT_FOUND, apiRevisionId));
         }
@@ -8896,7 +8913,7 @@ class APIProviderImpl extends AbstractAPIManager implements APIProvider {
                     + apiProductId, ExceptionCodes.from(ExceptionCodes.API_NOT_FOUND, apiProductId));
         }
         APIRevision apiRevision = apiMgtDAO.getRevisionByRevisionUUID(apiRevisionId);
-        if (apiRevision == null) {
+        if (apiRevision == null || !isRevisionOfAPI(apiRevision, apiProductId)) {
             throw new APIMgtResourceNotFoundException("Couldn't retrieve existing API Revision with Revision UUID: "
                     + apiRevisionId, ExceptionCodes.from(ExceptionCodes.API_REVISION_NOT_FOUND, apiRevisionId));
         }
@@ -8929,7 +8946,7 @@ class APIProviderImpl extends AbstractAPIManager implements APIProvider {
                     + apiProductId, ExceptionCodes.from(ExceptionCodes.API_NOT_FOUND, apiProductId));
         }
         APIRevision apiRevision = apiMgtDAO.getRevisionByRevisionUUID(apiRevisionId);
-        if (apiRevision == null) {
+        if (apiRevision == null || !isRevisionOfAPI(apiRevision, apiProductId)) {
             throw new APIMgtResourceNotFoundException("Couldn't retrieve existing API Revision with Revision UUID: "
                     + apiRevisionId, ExceptionCodes.from(ExceptionCodes.API_REVISION_NOT_FOUND, apiRevisionId));
         }
