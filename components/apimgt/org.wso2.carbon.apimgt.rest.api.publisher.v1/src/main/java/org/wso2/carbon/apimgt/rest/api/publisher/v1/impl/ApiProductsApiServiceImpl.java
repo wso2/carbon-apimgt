@@ -893,7 +893,7 @@ public class ApiProductsApiServiceImpl implements ApiProductsApiService {
 
     /**
      * Retrieves the API Product in the given organization for the logged-in user, as
-     * GET /api-products/{apiProductId} does.
+     * GET /api-products/{apiProductId} does, when an API Product with the given UUID exists.
      * A not found error or an AuthorizationFailedException is sent as a 404 response, and an error with the
      * unauthorized error message is sent as a 403 response.
      *
@@ -904,6 +904,10 @@ public class ApiProductsApiServiceImpl implements ApiProductsApiService {
      */
     private void validateAPIProductRetrieval(APIProvider apiProvider, String apiProductId, String organization)
             throws APIManagementException {
+        if (apiProvider.getAPIInfoByUUID(apiProductId) == null) {
+            // Unknown API Product: keep the existing behaviour of returning an empty list
+            return;
+        }
         try {
             apiProvider.getAPIProductbyUUID(apiProductId, organization);
         } catch (APIManagementException e) {

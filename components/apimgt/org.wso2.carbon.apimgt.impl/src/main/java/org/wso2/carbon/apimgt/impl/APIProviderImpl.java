@@ -7728,6 +7728,23 @@ class APIProviderImpl extends AbstractAPIManager implements APIProvider {
     }
 
     /**
+     * Throws API_REVISION_NOT_FOUND when the given revision does not belong to the given API or API Product.
+     * Called right before a revision operation changes any state, so earlier validations keep their responses.
+     *
+     * @param apiRevision API Revision
+     * @param apiId       UUID of the API or API Product the operation is invoked on
+     * @throws APIMgtResourceNotFoundException if the revision belongs to a different API or API Product
+     */
+    private static void validateRevisionOfAPI(APIRevision apiRevision, String apiId)
+            throws APIMgtResourceNotFoundException {
+        if (!isRevisionOfAPI(apiRevision, apiId)) {
+            throw new APIMgtResourceNotFoundException("Couldn't retrieve existing API Revision with Revision UUID: "
+                    + apiRevision.getRevisionUUID(), ExceptionCodes.from(ExceptionCodes.API_REVISION_NOT_FOUND,
+                    apiRevision.getRevisionUUID()));
+        }
+    }
+
+    /**
      * Get the revision UUID from the Revision no and API UUID
      *
      * @param revisionNum revision number
@@ -7855,7 +7872,7 @@ class APIProviderImpl extends AbstractAPIManager implements APIProvider {
         }
 
         APIRevision apiRevision = apiMgtDAO.getRevisionByRevisionUUID(apiRevisionUUID);
-        if (apiRevision == null || !isRevisionOfAPI(apiRevision, apiId)) {
+        if (apiRevision == null) {
             throw new APIMgtResourceNotFoundException("Couldn't retrieve API Revision for UUID: " + apiRevisionUUID,
                     ExceptionCodes.from(ExceptionCodes.API_REVISION_NOT_FOUND, apiRevisionUUID));
         }
@@ -7889,6 +7906,7 @@ class APIProviderImpl extends AbstractAPIManager implements APIProvider {
             userDisplayOnDevportal.put(deployment.getDeployment(), deployment.isDisplayOnDevportal());
         }
 
+        validateRevisionOfAPI(apiRevision, apiId);
         if (!isInitiatedFromGateway) {
             handlePendingDeployments(apiId, apiRevisionUUID, dedupedDeployments);
         }
@@ -8257,17 +8275,15 @@ class APIProviderImpl extends AbstractAPIManager implements APIProvider {
         wfDTO = apiMgtDAO.retrieveWorkflow(externalRef);
         if (wfDTO != null) {
             String revisionId = wfDTO.getWorkflowReference();
-            // The revision may already be deleted while its workflow is still pending. Allow the pending task
-            // cleanup in that case, and only reject a revision that exists under a different API.
-            APIRevision apiRevision = apiMgtDAO.getRevisionByRevisionUUID(revisionId);
-            if (apiRevision != null && !isRevisionOfAPI(apiRevision, apiId)) {
-                throw new APIMgtResourceNotFoundException(
-                        "Couldn't retrieve existing API Revision with Revision UUID: " + revisionId,
-                        ExceptionCodes.from(ExceptionCodes.API_REVISION_NOT_FOUND, revisionId));
-            }
             if (wfDTO.getStatus() == WorkflowStatus.APPROVED) {
                 throw new APIMgtResourceNotFoundException("Revision is already approved and deployed",
                         ExceptionCodes.from(ExceptionCodes.WORKFLOW_ALREADY_COMPLETED));
+            }
+            // The revision may already be deleted while its workflow is still pending. Allow the pending task
+            // cleanup in that case, and only reject a revision that exists under a different API.
+            APIRevision apiRevision = apiMgtDAO.getRevisionByRevisionUUID(revisionId);
+            if (apiRevision != null) {
+                validateRevisionOfAPI(apiRevision, apiId);
             }
             List<APIRevisionDeployment> apiRevisionDeployments = getAPIRevisionDeploymentList(revisionId);
             List<APIRevisionDeployment> removingEnvironmentList = new ArrayList<>();
@@ -8306,7 +8322,7 @@ class APIProviderImpl extends AbstractAPIManager implements APIProvider {
                     + apiId, ExceptionCodes.from(ExceptionCodes.API_NOT_FOUND, apiId));
         }
         APIRevision apiRevision = apiMgtDAO.getRevisionByRevisionUUID(apiRevisionId);
-        if (apiRevision == null || !isRevisionOfAPI(apiRevision, apiId)) {
+        if (apiRevision == null) {
             throw new APIMgtResourceNotFoundException("Couldn't retrieve existing API Revision with Revision UUID: "
                     + apiRevisionId, ExceptionCodes.from(ExceptionCodes.API_REVISION_NOT_FOUND, apiRevisionId));
         }
@@ -8321,6 +8337,7 @@ class APIProviderImpl extends AbstractAPIManager implements APIProvider {
         }
         // if the provided deployment doesn't exist we are not adding to update list
         if (environmentsToUpdate.size() > 0) {
+            validateRevisionOfAPI(apiRevision, apiId);
             apiMgtDAO.updateAPIRevisionDeployment(apiId, environmentsToUpdate);
         } else {
             throw new APIMgtResourceNotFoundException("deployment with " + apiRevisionDeployment.getDeployment() +
@@ -8370,11 +8387,12 @@ class APIProviderImpl extends AbstractAPIManager implements APIProvider {
                     + apiId, ExceptionCodes.from(ExceptionCodes.API_NOT_FOUND, apiId));
         }
         APIRevision apiRevision = apiMgtDAO.getRevisionByRevisionUUID(apiRevisionId);
-        if (apiRevision == null || !isRevisionOfAPI(apiRevision, apiId)) {
+        if (apiRevision == null) {
             throw new APIMgtResourceNotFoundException("Couldn't retrieve existing API Revision with Revision UUID: "
                     + apiRevisionId, ExceptionCodes.from(ExceptionCodes.API_REVISION_NOT_FOUND, apiRevisionId));
         }
         API api = getAPIbyUUID(apiId, apiRevision, organization);
+        validateRevisionOfAPI(apiRevision, apiId);
         Set<String> environmentsToRemove = new HashSet<>();
         Set<String> unDeploymentFailures = new HashSet<>();
         for (APIRevisionDeployment apiRevisionDeployment : apiRevisionDeployments) {
@@ -8462,7 +8480,7 @@ class APIProviderImpl extends AbstractAPIManager implements APIProvider {
                     + apiId, ExceptionCodes.from(ExceptionCodes.API_NOT_FOUND, apiId));
         }
         APIRevision apiRevision = apiMgtDAO.getRevisionByRevisionUUID(apiRevisionId);
-        if (apiRevision == null || !isRevisionOfAPI(apiRevision, apiId)) {
+        if (apiRevision == null) {
             throw new APIMgtResourceNotFoundException("Couldn't retrieve existing API Revision with Revision UUID: "
                     + apiRevisionId, ExceptionCodes.from(ExceptionCodes.API_REVISION_NOT_FOUND, apiRevisionId));
         }
@@ -8482,6 +8500,7 @@ class APIProviderImpl extends AbstractAPIManager implements APIProvider {
         apiIdentifier.setUuid(apiId);
         Set<URITemplate> uriTemplatesOfAPIRevision = apiMgtDAO.getURITemplatesOfAPIRevision(apiRevision);
         MCPUtils.validateMCPResources(apiId, organization, uriTemplatesOfAPIRevision);
+        validateRevisionOfAPI(apiRevision, apiId);
         try {
             apiPersistenceInstance.restoreAPIRevision(new Organization(organization),
                     apiIdentifier.getUUID(), apiRevision.getRevisionUUID(), apiRevision.getId());
@@ -8593,13 +8612,14 @@ class APIProviderImpl extends AbstractAPIManager implements APIProvider {
                     + apiId, ExceptionCodes.from(ExceptionCodes.API_NOT_FOUND, apiId));
         }
         APIRevision apiRevision = apiMgtDAO.getRevisionByRevisionUUID(apiRevisionId);
-        if (apiRevision == null || !isRevisionOfAPI(apiRevision, apiId)) {
+        if (apiRevision == null) {
             throw new APIMgtResourceNotFoundException("Couldn't retrieve existing API Revision with Revision UUID: "
                     + apiRevisionId, ExceptionCodes.from(ExceptionCodes.API_REVISION_NOT_FOUND, apiRevisionId));
         }
         List<APIRevisionDeployment> apiRevisionDeploymentsResponse = getAPIRevisionDeploymentList(apiRevisionId);
         boolean isInitiatedFromGW = APIUtil.isAPIDiscoveredFromGW(apiId, organization);
         if (isInitiatedFromGW && !apiRevisionDeploymentsResponse.isEmpty()) {
+            validateRevisionOfAPI(apiRevision, apiId);
             apiMgtDAO.removeAPIRevisionDeployment(apiRevision.getRevisionUUID(), apiRevisionDeploymentsResponse);
             Set<String> envsToRemove = apiRevisionDeploymentsResponse.stream()
                     .map(APIRevisionDeployment::getDeployment).collect(Collectors.toSet());
@@ -8611,6 +8631,7 @@ class APIProviderImpl extends AbstractAPIManager implements APIProvider {
             throw new APIManagementException(errorMessage, ExceptionCodes.from(ExceptionCodes.
                     EXISTING_API_REVISION_DEPLOYMENT_FOUND, apiRevisionId));
         }
+        validateRevisionOfAPI(apiRevision, apiId);
         apiIdentifier.setUuid(apiId);
         try {
             apiPersistenceInstance.deleteAPIRevision(new Organization(organization),
@@ -8787,7 +8808,7 @@ class APIProviderImpl extends AbstractAPIManager implements APIProvider {
                     + apiProductId, ExceptionCodes.from(ExceptionCodes.API_NOT_FOUND, apiProductId));
         }
         APIRevision apiRevision = apiMgtDAO.getRevisionByRevisionUUID(apiRevisionId);
-        if (apiRevision == null || !isRevisionOfAPI(apiRevision, apiProductId)) {
+        if (apiRevision == null) {
             throw new APIMgtResourceNotFoundException("Couldn't retrieve existing API Revision with Revision UUID: "
                     + apiRevisionId, ExceptionCodes.from(ExceptionCodes.API_REVISION_NOT_FOUND, apiRevisionId));
         }
@@ -8808,6 +8829,7 @@ class APIProviderImpl extends AbstractAPIManager implements APIProvider {
             environmentsToAdd.add(apiRevisionDeployment.getDeployment());
             gatewayVhosts.put(apiRevisionDeployment.getDeployment(), apiRevisionDeployment.getVhost());
         }
+        validateRevisionOfAPI(apiRevision, apiProductId);
         if (environmentsToRemove.size() > 0) {
             apiMgtDAO.removeAPIRevisionDeployment(apiProductId, environmentsToRemove);
             removeFromGateway(product, tenantDomain, environmentsToRemove, environmentsToAdd);
@@ -8853,7 +8875,7 @@ class APIProviderImpl extends AbstractAPIManager implements APIProvider {
                     + apiProductId, ExceptionCodes.from(ExceptionCodes.API_NOT_FOUND, apiProductId));
         }
         APIRevision apiRevision = apiMgtDAO.getRevisionByRevisionUUID(apiRevisionId);
-        if (apiRevision == null || !isRevisionOfAPI(apiRevision, apiProductId)) {
+        if (apiRevision == null) {
             throw new APIMgtResourceNotFoundException("Couldn't retrieve existing API Revision with Revision UUID: "
                     + apiRevisionId, ExceptionCodes.from(ExceptionCodes.API_REVISION_NOT_FOUND, apiRevisionId));
         }
@@ -8869,6 +8891,7 @@ class APIProviderImpl extends AbstractAPIManager implements APIProvider {
         // if the provided deployment doesn't exist we are not adding to update list
 
         if (environmentsToUpdate.size() > 0) {
+            validateRevisionOfAPI(apiRevision, apiProductId);
             apiMgtDAO.updateAPIRevisionDeployment(apiProductId, environmentsToUpdate);
         } else {
             throw new APIMgtResourceNotFoundException("deployment with " + apiRevisionDeployment.getDeployment() +
@@ -8887,7 +8910,7 @@ class APIProviderImpl extends AbstractAPIManager implements APIProvider {
                     + apiProductId, ExceptionCodes.from(ExceptionCodes.API_NOT_FOUND, apiProductId));
         }
         APIRevision apiRevision = apiMgtDAO.getRevisionByRevisionUUID(apiRevisionId);
-        if (apiRevision == null || !isRevisionOfAPI(apiRevision, apiProductId)) {
+        if (apiRevision == null) {
             throw new APIMgtResourceNotFoundException("Couldn't retrieve existing API Revision with Revision UUID: "
                     + apiRevisionId, ExceptionCodes.from(ExceptionCodes.API_REVISION_NOT_FOUND, apiRevisionId));
         }
@@ -8898,6 +8921,7 @@ class APIProviderImpl extends AbstractAPIManager implements APIProvider {
             environmentsToRemove.add(apiRevisionDeployment.getDeployment());
         }
         product.setEnvironments(environmentsToRemove);
+        validateRevisionOfAPI(apiRevision, apiProductId);
         removeFromGateway(product, tenantDomain, new HashSet<>(apiRevisionDeployments), Collections.emptySet());
         apiMgtDAO.removeAPIRevisionDeployment(apiRevisionId, apiRevisionDeployments);
         if (environmentsToRemove.size() > 0) {
@@ -8915,7 +8939,7 @@ class APIProviderImpl extends AbstractAPIManager implements APIProvider {
                     + apiProductId, ExceptionCodes.from(ExceptionCodes.API_NOT_FOUND, apiProductId));
         }
         APIRevision apiRevision = apiMgtDAO.getRevisionByRevisionUUID(apiRevisionId);
-        if (apiRevision == null || !isRevisionOfAPI(apiRevision, apiProductId)) {
+        if (apiRevision == null) {
             throw new APIMgtResourceNotFoundException("Couldn't retrieve existing API Revision with Revision UUID: "
                     + apiRevisionId, ExceptionCodes.from(ExceptionCodes.API_REVISION_NOT_FOUND, apiRevisionId));
         }
@@ -8927,6 +8951,7 @@ class APIProviderImpl extends AbstractAPIManager implements APIProvider {
                     ExceptionCodes.from(ExceptionCodes.API_PRODUCT_MISSING_RESOURCES_DURING_RESTORE,
                             apiProductIdentifier.getName(), apiProductIdentifier.getVersion()));
         }
+        validateRevisionOfAPI(apiRevision, apiProductId);
         apiProductIdentifier.setUuid(apiProductId);
         try {
             apiPersistenceInstance.restoreAPIRevision(new Organization(organization),
@@ -8948,7 +8973,7 @@ class APIProviderImpl extends AbstractAPIManager implements APIProvider {
                     + apiProductId, ExceptionCodes.from(ExceptionCodes.API_NOT_FOUND, apiProductId));
         }
         APIRevision apiRevision = apiMgtDAO.getRevisionByRevisionUUID(apiRevisionId);
-        if (apiRevision == null || !isRevisionOfAPI(apiRevision, apiProductId)) {
+        if (apiRevision == null) {
             throw new APIMgtResourceNotFoundException("Couldn't retrieve existing API Revision with Revision UUID: "
                     + apiRevisionId, ExceptionCodes.from(ExceptionCodes.API_REVISION_NOT_FOUND, apiRevisionId));
         }
@@ -8960,6 +8985,7 @@ class APIProviderImpl extends AbstractAPIManager implements APIProvider {
             throw new APIManagementException(errorMessage, ExceptionCodes.from(ExceptionCodes.
                     EXISTING_API_REVISION_DEPLOYMENT_FOUND, apiRevisionId));
         }
+        validateRevisionOfAPI(apiRevision, apiProductId);
         apiProductIdentifier.setUuid(apiProductId);
         try {
             apiPersistenceInstance.deleteAPIRevision(new Organization(organization),

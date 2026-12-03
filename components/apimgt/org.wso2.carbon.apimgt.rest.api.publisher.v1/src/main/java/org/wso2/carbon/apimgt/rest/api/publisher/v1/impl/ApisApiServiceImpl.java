@@ -4322,7 +4322,8 @@ public class ApisApiServiceImpl implements ApisApiService {
     }
 
     /**
-     * Retrieves the API in the given organization for the logged-in user, as GET /apis/{apiId} does.
+     * Retrieves the API in the given organization for the logged-in user, as GET /apis/{apiId} does, when an API
+     * with the given UUID exists.
      * A not found error or an AuthorizationFailedException is sent as a 404 response, and an error with the
      * unauthorized error message is sent as a 403 response.
      *
@@ -4333,6 +4334,10 @@ public class ApisApiServiceImpl implements ApisApiService {
      */
     private void validateAPIRetrieval(APIProvider apiProvider, String apiId, String organization)
             throws APIManagementException {
+        if (apiProvider.getAPIInfoByUUID(apiId) == null) {
+            // Unknown API: keep the existing behaviour of returning an empty list
+            return;
+        }
         try {
             apiProvider.getAPIbyUUID(apiId, organization, APIConstants.API_IDENTIFIER_TYPE);
         } catch (APIManagementException e) {
@@ -4763,9 +4768,6 @@ public class ApisApiServiceImpl implements ApisApiService {
             apiProvider.cleanupAPIRevisionDeploymentWorkflows(apiId, externalRef);
             return Response.ok().build();
         } catch (APIManagementException e) {
-            if (RestApiUtil.isDueToResourceNotFound(e)) {
-                RestApiUtil.handleResourceNotFoundError(e.getMessage(), e, log);
-            }
             String errorMessage = "Error while deleting task ";
             RestApiUtil.handleInternalServerError(errorMessage, e, log);
         }

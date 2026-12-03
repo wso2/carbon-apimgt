@@ -3230,7 +3230,7 @@ public class McpServersApiServiceImpl implements McpServersApiService {
 
     /**
      * Retrieves the MCP server in the given organization for the logged-in user, as
-     * GET /mcp-servers/{mcpServerId} does.
+     * GET /mcp-servers/{mcpServerId} does, when an MCP server with the given UUID exists.
      * A not found error or an AuthorizationFailedException is sent as a 404 response, and an error with the
      * unauthorized error message is sent as a 403 response.
      *
@@ -3241,6 +3241,10 @@ public class McpServersApiServiceImpl implements McpServersApiService {
      */
     private void validateMCPServerRetrieval(APIProvider apiProvider, String mcpServerId, String organization)
             throws APIManagementException {
+        if (apiProvider.getAPIInfoByUUID(mcpServerId) == null) {
+            // Unknown MCP server: keep the existing behaviour of returning an empty list
+            return;
+        }
         try {
             apiProvider.getAPIbyUUID(mcpServerId, organization, APIConstants.API_TYPE_MCP);
         } catch (APIManagementException e) {
