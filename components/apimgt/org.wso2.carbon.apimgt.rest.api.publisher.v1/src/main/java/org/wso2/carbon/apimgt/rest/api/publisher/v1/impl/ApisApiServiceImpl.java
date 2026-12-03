@@ -4322,27 +4322,27 @@ public class ApisApiServiceImpl implements ApisApiService {
     }
 
     /**
-     * Retrieves the API in the given organization for the logged-in user, as GET /apis/{apiId} does, when an API
-     * with the given UUID exists.
-     * A not found error or an AuthorizationFailedException is sent as a 404 response, and an error with the
-     * unauthorized error message is sent as a 403 response.
+     * Checks whether the revisions and deployments of the given API can be listed for the logged-in user, by retrieving
+     * the API in the given organization as GET /apis/{apiId} does. An unknown UUID and an API that is not found in the
+     * given organization are treated the same way, so the caller returns an empty list for both.
      *
      * @param apiProvider  API provider of the logged-in user
      * @param apiId        UUID of the API
      * @param organization organization of the logged-in user
+     * @return true if the API is available to the logged-in user in the given organization
      * @throws APIManagementException if an error occurs while retrieving the API
      */
-    private void validateAPIRetrieval(APIProvider apiProvider, String apiId, String organization)
+    private boolean canListAPIRevisions(APIProvider apiProvider, String apiId, String organization)
             throws APIManagementException {
         if (apiProvider.getAPIInfoByUUID(apiId) == null) {
-            // Unknown API: keep the existing behaviour of returning an empty list
-            return;
+            return false;
         }
         try {
             apiProvider.getAPIbyUUID(apiId, organization, APIConstants.API_IDENTIFIER_TYPE);
+            return true;
         } catch (APIManagementException e) {
             if (RestApiUtil.isDueToResourceNotFound(e) || RestApiUtil.isDueToAuthorizationFailure(e)) {
-                RestApiUtil.handleResourceNotFoundError(RestApiConstants.RESOURCE_API, apiId, e, log);
+                return false;
             } else if (isAuthorizationFailure(e)) {
                 RestApiUtil.handleAuthorizationFailure("User is not authorized to access the API: " + apiId, e,
                         log);
@@ -4350,6 +4350,7 @@ public class ApisApiServiceImpl implements ApisApiService {
                 throw e;
             }
         }
+        return false;
     }
 
     /**
@@ -4375,10 +4376,10 @@ public class ApisApiServiceImpl implements ApisApiService {
     public Response getAPIRevisions(String apiId, String query, MessageContext messageContext)
             throws APIManagementException {
         APIProvider apiProvider = RestApiCommonUtil.getLoggedInUserProvider();
-        validateAPIRetrieval(apiProvider, apiId, RestApiUtil.getValidatedOrganization(messageContext));
+        boolean canList = canListAPIRevisions(apiProvider, apiId, RestApiUtil.getValidatedOrganization(messageContext));
         try {
             APIRevisionListDTO apiRevisionListDTO;
-            List<APIRevision> apiRevisions = apiProvider.getAPIRevisions(apiId);
+            List<APIRevision> apiRevisions = canList ? apiProvider.getAPIRevisions(apiId) : new ArrayList<>();
             List<APIRevision> apiRevisionsList = ApisApiServiceImplUtils.filterAPIRevisionsByDeploymentStatus(query, apiRevisions);
             apiRevisionListDTO = APIMappingUtil.fromListAPIRevisiontoDTO(apiRevisionsList);
             return Response.ok().entity(apiRevisionListDTO).build();
@@ -4645,8 +4646,9 @@ public class ApisApiServiceImpl implements ApisApiService {
     @Override
     public Response getAPIRevisionDeployments(String apiId, MessageContext messageContext) throws APIManagementException {
         APIProvider apiProvider = RestApiCommonUtil.getLoggedInUserProvider();
-        validateAPIRetrieval(apiProvider, apiId, RestApiUtil.getValidatedOrganization(messageContext));
-        List<APIRevisionDeployment> apiRevisionDeploymentsList = apiProvider.getAPIRevisionsDeploymentList(apiId);
+        boolean canList = canListAPIRevisions(apiProvider, apiId, RestApiUtil.getValidatedOrganization(messageContext));
+        List<APIRevisionDeployment> apiRevisionDeploymentsList =
+                canList ? apiProvider.getAPIRevisionsDeploymentList(apiId) : new ArrayList<>();
 
         List<APIRevisionDeploymentDTO> apiRevisionDeploymentDTOS = new ArrayList<>();
         for (APIRevisionDeployment apiRevisionDeployment : apiRevisionDeploymentsList) {

@@ -711,8 +711,10 @@ public class McpServersApiServiceImpl implements McpServersApiService {
             throws APIManagementException {
 
         APIProvider apiProvider = RestApiCommonUtil.getLoggedInUserProvider();
-        validateMCPServerRetrieval(apiProvider, mcpServerId, RestApiUtil.getValidatedOrganization(messageContext));
-        List<APIRevisionDeployment> apiRevisionDeploymentsList = apiProvider.getAPIRevisionsDeploymentList(mcpServerId);
+        boolean canList = canListMCPServerRevisions(apiProvider, mcpServerId,
+                RestApiUtil.getValidatedOrganization(messageContext));
+        List<APIRevisionDeployment> apiRevisionDeploymentsList =
+                canList ? apiProvider.getAPIRevisionsDeploymentList(mcpServerId) : new ArrayList<>();
 
         List<APIRevisionDeploymentDTO> apiRevisionDeploymentDTOS = new ArrayList<>();
         for (APIRevisionDeployment apiRevisionDeployment : apiRevisionDeploymentsList) {
@@ -735,10 +737,11 @@ public class McpServersApiServiceImpl implements McpServersApiService {
             throws APIManagementException {
 
         APIProvider apiProvider = RestApiCommonUtil.getLoggedInUserProvider();
-        validateMCPServerRetrieval(apiProvider, mcpServerId, RestApiUtil.getValidatedOrganization(messageContext));
+        boolean canList = canListMCPServerRevisions(apiProvider, mcpServerId,
+                RestApiUtil.getValidatedOrganization(messageContext));
         try {
             APIRevisionListDTO apiRevisionListDTO;
-            List<APIRevision> apiRevisions = apiProvider.getAPIRevisions(mcpServerId);
+            List<APIRevision> apiRevisions = canList ? apiProvider.getAPIRevisions(mcpServerId) : new ArrayList<>();
             List<APIRevision> apiRevisionsList = ApisApiServiceImplUtils.filterAPIRevisionsByDeploymentStatus(query,
                     apiRevisions);
             apiRevisionListDTO = APIMappingUtil.fromListAPIRevisiontoDTO(apiRevisionsList);
@@ -3229,27 +3232,28 @@ public class McpServersApiServiceImpl implements McpServersApiService {
     }
 
     /**
-     * Retrieves the MCP server in the given organization for the logged-in user, as
-     * GET /mcp-servers/{mcpServerId} does, when an MCP server with the given UUID exists.
-     * A not found error or an AuthorizationFailedException is sent as a 404 response, and an error with the
-     * unauthorized error message is sent as a 403 response.
+     * Checks whether the revisions and deployments of the given MCP server can be listed for the logged-in user, by
+     * retrieving the MCP server in the given organization as GET /mcp-servers/{mcpServerId} does. An unknown UUID and
+     * an MCP server that is not found in the given organization are treated the same way, so the caller returns an
+     * empty list for both.
      *
      * @param apiProvider  API provider of the logged-in user
      * @param mcpServerId  UUID of the MCP server
      * @param organization organization of the logged-in user
+     * @return true if the MCP server is available to the logged-in user in the given organization
      * @throws APIManagementException if an error occurs while retrieving the MCP server
      */
-    private void validateMCPServerRetrieval(APIProvider apiProvider, String mcpServerId, String organization)
+    private boolean canListMCPServerRevisions(APIProvider apiProvider, String mcpServerId, String organization)
             throws APIManagementException {
         if (apiProvider.getAPIInfoByUUID(mcpServerId) == null) {
-            // Unknown MCP server: keep the existing behaviour of returning an empty list
-            return;
+            return false;
         }
         try {
             apiProvider.getAPIbyUUID(mcpServerId, organization, APIConstants.API_TYPE_MCP);
+            return true;
         } catch (APIManagementException e) {
             if (RestApiUtil.isDueToResourceNotFound(e) || RestApiUtil.isDueToAuthorizationFailure(e)) {
-                RestApiUtil.handleResourceNotFoundError(RestApiConstants.RESOURCE_MCP_SERVER, mcpServerId, e, log);
+                return false;
             } else if (isAuthorizationFailure(e)) {
                 RestApiUtil.handleAuthorizationFailure(
                         "User is not authorized to access the MCP server: " + mcpServerId, e, log);
@@ -3257,6 +3261,7 @@ public class McpServersApiServiceImpl implements McpServersApiService {
                 throw e;
             }
         }
+        return false;
     }
 
     /**
