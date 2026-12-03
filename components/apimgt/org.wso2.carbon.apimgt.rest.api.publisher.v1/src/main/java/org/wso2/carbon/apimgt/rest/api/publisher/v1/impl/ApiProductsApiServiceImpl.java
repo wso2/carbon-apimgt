@@ -892,6 +892,39 @@ public class ApiProductsApiServiceImpl implements ApiProductsApiService {
     }
 
     /**
+     * Checks whether the revisions and deployments of the given API Product can be listed for the logged-in user, by
+     * retrieving the API Product in the given organization as GET /api-products/{apiProductId} does. An unknown UUID
+     * and an API Product that is not found in the given organization are treated the same way, so the caller returns an
+     * empty list for both.
+     *
+     * @param apiProvider  API provider of the logged-in user
+     * @param apiProductId UUID of the API Product
+     * @param organization organization of the logged-in user
+     * @return true if the API Product is available to the logged-in user in the given organization
+     * @throws APIManagementException if an error occurs while retrieving the API Product
+     */
+    private boolean canListAPIProductRevisions(APIProvider apiProvider, String apiProductId, String organization)
+            throws APIManagementException {
+        if (apiProvider.getAPIInfoByUUID(apiProductId) == null) {
+            return false;
+        }
+        try {
+            apiProvider.getAPIProductbyUUID(apiProductId, organization);
+            return true;
+        } catch (APIManagementException e) {
+            if (RestApiUtil.isDueToResourceNotFound(e) || RestApiUtil.isDueToAuthorizationFailure(e)) {
+                return false;
+            } else if (isAuthorizationFailure(e)) {
+                RestApiUtil.handleAuthorizationFailure("User is not authorized to access the API Product: "
+                        + apiProductId, e, log);
+            } else {
+                throw e;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Check whether the given API Product is indeed an API Product and not an API
      * @param apiProductId the API Product ID to check
      * @throws APIManagementException if the artifact corresponding to the given id is not found or it's not an API
@@ -1013,8 +1046,10 @@ public class ApiProductsApiServiceImpl implements ApiProductsApiService {
                                                      MessageContext messageContext) throws APIManagementException {
         APIProvider apiProvider = RestApiCommonUtil.getLoggedInUserProvider();
         validateAPIProduct(apiProductId);
+        boolean canList = canListAPIProductRevisions(apiProvider, apiProductId,
+                RestApiUtil.getValidatedOrganization(messageContext));
         List<APIRevisionDeployment> apiRevisionDeploymentsList = new ArrayList<>();
-        List<APIRevision> apiRevisions = apiProvider.getAPIRevisions(apiProductId);
+        List<APIRevision> apiRevisions = canList ? apiProvider.getAPIRevisions(apiProductId) : new ArrayList<>();
         for (APIRevision apiRevision : apiRevisions) {
             List<APIRevisionDeployment> apiRevisionDeploymentsResponse =
                     apiProvider.getAPIRevisionDeploymentList(apiRevision.getRevisionUUID());
@@ -1032,11 +1067,13 @@ public class ApiProductsApiServiceImpl implements ApiProductsApiService {
     @Override
     public Response getAPIProductRevisions(String apiProductId, String query,
                                            MessageContext messageContext) throws APIManagementException {
+        APIProvider apiProvider = RestApiCommonUtil.getLoggedInUserProvider();
+        validateAPIProduct(apiProductId);
+        boolean canList = canListAPIProductRevisions(apiProvider, apiProductId,
+                RestApiUtil.getValidatedOrganization(messageContext));
         try {
-            APIProvider apiProvider = RestApiCommonUtil.getLoggedInUserProvider();
-            validateAPIProduct(apiProductId);
             APIRevisionListDTO apiRevisionListDTO;
-            List<APIRevision> apiRevisions = apiProvider.getAPIRevisions(apiProductId);
+            List<APIRevision> apiRevisions = canList ? apiProvider.getAPIRevisions(apiProductId) : new ArrayList<>();
             apiRevisionListDTO = APIMappingUtil.fromListAPIRevisiontoDTO(
                     ApiProductsApiServiceImplUtils.getAPIRevisionListDTO(query, apiRevisions));
             return Response.ok().entity(apiRevisionListDTO).build();

@@ -711,7 +711,10 @@ public class McpServersApiServiceImpl implements McpServersApiService {
             throws APIManagementException {
 
         APIProvider apiProvider = RestApiCommonUtil.getLoggedInUserProvider();
-        List<APIRevisionDeployment> apiRevisionDeploymentsList = apiProvider.getAPIRevisionsDeploymentList(mcpServerId);
+        boolean canList = canListMCPServerRevisions(apiProvider, mcpServerId,
+                RestApiUtil.getValidatedOrganization(messageContext));
+        List<APIRevisionDeployment> apiRevisionDeploymentsList =
+                canList ? apiProvider.getAPIRevisionsDeploymentList(mcpServerId) : new ArrayList<>();
 
         List<APIRevisionDeploymentDTO> apiRevisionDeploymentDTOS = new ArrayList<>();
         for (APIRevisionDeployment apiRevisionDeployment : apiRevisionDeploymentsList) {
@@ -733,10 +736,12 @@ public class McpServersApiServiceImpl implements McpServersApiService {
     public Response getMCPServerRevisions(String mcpServerId, String query, MessageContext messageContext)
             throws APIManagementException {
 
+        APIProvider apiProvider = RestApiCommonUtil.getLoggedInUserProvider();
+        boolean canList = canListMCPServerRevisions(apiProvider, mcpServerId,
+                RestApiUtil.getValidatedOrganization(messageContext));
         try {
-            APIProvider apiProvider = RestApiCommonUtil.getLoggedInUserProvider();
             APIRevisionListDTO apiRevisionListDTO;
-            List<APIRevision> apiRevisions = apiProvider.getAPIRevisions(mcpServerId);
+            List<APIRevision> apiRevisions = canList ? apiProvider.getAPIRevisions(mcpServerId) : new ArrayList<>();
             List<APIRevision> apiRevisionsList = ApisApiServiceImplUtils.filterAPIRevisionsByDeploymentStatus(query,
                     apiRevisions);
             apiRevisionListDTO = APIMappingUtil.fromListAPIRevisiontoDTO(apiRevisionsList);
@@ -3224,6 +3229,39 @@ public class McpServersApiServiceImpl implements McpServersApiService {
             throw new APIManagementException(
                     ExceptionCodes.from(ExceptionCodes.MCP_SERVER_UPDATE_FORBIDDEN_PER_LC, status));
         }
+    }
+
+    /**
+     * Checks whether the revisions and deployments of the given MCP server can be listed for the logged-in user, by
+     * retrieving the MCP server in the given organization as GET /mcp-servers/{mcpServerId} does. An unknown UUID and
+     * an MCP server that is not found in the given organization are treated the same way, so the caller returns an
+     * empty list for both.
+     *
+     * @param apiProvider  API provider of the logged-in user
+     * @param mcpServerId  UUID of the MCP server
+     * @param organization organization of the logged-in user
+     * @return true if the MCP server is available to the logged-in user in the given organization
+     * @throws APIManagementException if an error occurs while retrieving the MCP server
+     */
+    private boolean canListMCPServerRevisions(APIProvider apiProvider, String mcpServerId, String organization)
+            throws APIManagementException {
+        if (apiProvider.getAPIInfoByUUID(mcpServerId) == null) {
+            return false;
+        }
+        try {
+            apiProvider.getAPIbyUUID(mcpServerId, organization, APIConstants.API_TYPE_MCP);
+            return true;
+        } catch (APIManagementException e) {
+            if (RestApiUtil.isDueToResourceNotFound(e) || RestApiUtil.isDueToAuthorizationFailure(e)) {
+                return false;
+            } else if (isAuthorizationFailure(e)) {
+                RestApiUtil.handleAuthorizationFailure(
+                        "User is not authorized to access the MCP server: " + mcpServerId, e, log);
+            } else {
+                throw e;
+            }
+        }
+        return false;
     }
 
     /**
