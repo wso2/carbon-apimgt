@@ -62,8 +62,12 @@ import java.io.OutputStreamWriter;
 import java.io.StringReader;
 import java.io.UnsupportedEncodingException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.PosixFileAttributeView;
 import java.security.KeyStore;
 import java.security.KeyStoreException;
 import java.security.NoSuchAlgorithmException;
@@ -223,9 +227,7 @@ public class CertificateMgtUtils {
                                 }
                             }
                         }
-                        try (OutputStream fileOutputStream = new FileOutputStream(trustStoreFile)) {
-                            trustStore.store(fileOutputStream, trustStoreDTO.getPassword());
-                        }
+                        storeTrustStore(trustStore, trustStoreFile, trustStoreDTO.getPassword());
                         return expired ? ResponseCode.CERTIFICATE_EXPIRED :
                                                         isCertExists ? ResponseCode.ALIAS_EXISTS_IN_TRUST_STORE : ResponseCode.SUCCESS;
                     }
@@ -358,9 +360,7 @@ public class CertificateMgtUtils {
                     }
                 }
 
-                try (OutputStream fileOutputStream = new FileOutputStream(trustStoreFile)) {
-                    trustStore.store(fileOutputStream, trustStoreDTO.getPassword());
-                }
+                storeTrustStore(trustStore, trustStoreFile, trustStoreDTO.getPassword());
             }
             return isExists ? ResponseCode.SUCCESS : ResponseCode.CERTIFICATE_NOT_FOUND;
         } catch (IOException e) {
@@ -1078,7 +1078,13 @@ public class CertificateMgtUtils {
         }
     }
 
-    private void addCertificatesToTrustStore(TrustStoreDTO trustStoreDTO,
+    /*
+     * Synchronized on this singleton, the same monitor as addCertificateToTrustStore and
+     * removeCertificateFromTrustStore, so that every read-modify-write of the trust store is serialized. Without it,
+     * the per-tenant certificate resync and per-API mutual SSL certificate deployment can rewrite the same file
+     * concurrently at gateway startup.
+     */
+    private synchronized void addCertificatesToTrustStore(TrustStoreDTO trustStoreDTO,
                                              List<CertificateMetadataDTO> certificateMetadataDTOList,
                                              boolean applyAmbientTenantSuffix) throws CertificateManagementException {
         //Read the client-truststore.jks into a KeyStore.
@@ -1130,9 +1136,7 @@ public class CertificateMgtUtils {
                 }
             }
 
-            try (OutputStream fileOutputStream = new FileOutputStream(trustStoreFile)) {
-                trustStore.store(fileOutputStream, trustStoreDTO.getPassword());
-            }
+            storeTrustStore(trustStore, trustStoreFile, trustStoreDTO.getPassword());
         } catch (CertificateException e) {
             String msg = "Error storing certificate.";
             log.error(msg, e);
@@ -1157,6 +1161,82 @@ public class CertificateMgtUtils {
             String msg = "Error in loading the certificate.";
             log.error(msg, e);
             throw new CertificateManagementException(msg);
+        }
+    }
+
+    /**
+     * Writes the trust store to the given file so that a concurrent reader never sees a partially written file.
+     * The trust store is written to a temporary file in the same directory, which then replaces the target file
+     * with an atomic rename. Readers that do not take this class's lock, such as the Synapse dynamic SSL profile
+     * reloader and the listener certificate reloader, therefore read either the previous or the new trust store,
+     * and never a truncated one. If the temporary file cannot be created or moved (for example when the trust store
+     * is a single-file bind mount), the trust store is written in place as before.
+     *
+     * @param trustStore     trust store to persist
+     * @param trustStoreFile target trust store file
+     * @param password       trust store password
+     */
+    private static void storeTrustStore(KeyStore trustStore, File trustStoreFile, char[] password)
+            throws IOException, KeyStoreException, NoSuchAlgorithmException, CertificateException {
+
+        // java.io.File is used for names and directories, and paths are only passed to static Files methods, so that
+        // no instance method is called on the JDK-internal Path implementation.
+        File target = trustStoreFile.getAbsoluteFile();
+        File tempFile = null;
+        try {
+            try {
+                tempFile = File.createTempFile("." + target.getName() + ".", ".tmp", target.getParentFile());
+            } catch (IOException | SecurityException e) {
+                log.warn("Could not create a temporary file next to " + target.getPath() + ". Writing the trust "
+                        + "store in place.", e);
+                storeTrustStoreInPlace(trustStore, trustStoreFile, password);
+                return;
+            }
+            try (OutputStream tempOutputStream = new FileOutputStream(tempFile)) {
+                trustStore.store(tempOutputStream, password);
+            }
+            copyPosixPermissions(target, tempFile);
+            try {
+                try {
+                    Files.move(tempFile.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE,
+                            StandardCopyOption.REPLACE_EXISTING);
+                } catch (AtomicMoveNotSupportedException e) {
+                    Files.move(tempFile.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                }
+            } catch (IOException e) {
+                log.warn("Could not replace " + target.getPath() + " with the updated trust store. Writing the "
+                        + "trust store in place.", e);
+                storeTrustStoreInPlace(trustStore, trustStoreFile, password);
+            }
+        } finally {
+            if (tempFile != null && tempFile.exists() && !tempFile.delete()) {
+                log.warn("Could not delete the temporary trust store file " + tempFile.getPath());
+            }
+        }
+    }
+
+    private static void storeTrustStoreInPlace(KeyStore trustStore, File trustStoreFile, char[] password)
+            throws IOException, KeyStoreException, NoSuchAlgorithmException, CertificateException {
+
+        try (OutputStream fileOutputStream = new FileOutputStream(trustStoreFile)) {
+            trustStore.store(fileOutputStream, password);
+        }
+    }
+
+    /**
+     * Gives the new trust store file the same POSIX permissions as the file it replaces, since a temporary file is
+     * created readable by its owner only.
+     */
+    private static void copyPosixPermissions(File source, File target) {
+
+        try {
+            if (source.exists()
+                    && Files.getFileAttributeView(target.toPath(), PosixFileAttributeView.class) != null) {
+                Files.setPosixFilePermissions(target.toPath(), Files.getPosixFilePermissions(source.toPath()));
+            }
+        } catch (IOException | UnsupportedOperationException e) {
+            log.warn("Could not copy the file permissions of " + source.getPath() + " to the updated trust store.",
+                    e);
         }
     }
 }
