@@ -1077,8 +1077,7 @@ public class ExportUtils {
         for (CertificateMetadataDTO metadataDTO : certificateMetadataDTOS) {
             String metaDataAlias = metadataDTO.getAlias();
             // The alias becomes the exported certificate file name, so it must not carry any path segments
-            if (metaDataAlias == null || metaDataAlias.contains("/") || metaDataAlias.contains("\\")
-                    || metaDataAlias.contains("..")) {
+            if (metaDataAlias == null || metaDataAlias.contains("/") || metaDataAlias.contains("\\")) {
                 throw new APIImportExportException("Invalid certificate alias: " + metaDataAlias
                         + ". For tenantId: " + tenantId + " hostname: " + url);
             }

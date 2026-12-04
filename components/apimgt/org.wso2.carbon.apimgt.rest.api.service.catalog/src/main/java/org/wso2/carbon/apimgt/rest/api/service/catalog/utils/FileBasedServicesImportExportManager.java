@@ -209,8 +209,9 @@ public class FileBasedServicesImportExportManager {
      */
     private void createArchiveFromInputStream(InputStream inputStream, String archivePath)
             throws IOException {
-        FileOutputStream outFileStream = new FileOutputStream(new File(archivePath));
-        IOUtils.copy(inputStream, outFileStream);
+        try (FileOutputStream outFileStream = new FileOutputStream(new File(archivePath))) {
+            IOUtils.copy(inputStream, outFileStream);
+        }
     }
 
     /**

@@ -20,6 +20,7 @@ package org.wso2.carbon.apimgt.rest.api.publisher.v1.common.mappings;
 import org.apache.commons.io.FileUtils;
 import org.junit.After;
 import org.junit.Assert;
+import org.junit.Assume;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -205,18 +206,46 @@ public class ImportUtilsThumbnailTest {
     }
 
     @Test
+    public void testDirectoryInImageFolderIsSkipped() throws Exception {
+
+        // A sub-directory is not a thumbnail candidate and must neither fail the import nor stop the scan
+        Assert.assertTrue(new File(imageFolder(), "icon.png").mkdirs());
+        writeImage("real-icon.png", PNG);
+
+        addThumbnailImage(apiWrapper());
+
+        Mockito.verify(apiProvider, Mockito.times(1)).setThumbnailToAPI(ArgumentMatchers.eq(API_UUID),
+                ArgumentMatchers.any(ResourceFile.class), ArgumentMatchers.eq(TENANT_DOMAIN));
+    }
+
+    @Test
     public void testUnreadableImageFileFailsTheImport() throws Exception {
 
-        // A directory inside the image folder cannot be read as a file
-        Assert.assertTrue(new File(imageFolder(), "icon.png").mkdirs());
+        File unreadable = new File(imageFolder(), "icon.png");
+        writeImage(unreadable.getName(), PNG);
+        // Only meaningful where the file system honours the permission change, which it does not for root
+        Assume.assumeTrue(unreadable.setReadable(false, false));
+        Assume.assumeFalse(unreadable.canRead());
 
         try {
             addThumbnailImage(apiWrapper());
             Assert.fail("Reading an unreadable thumbnail file should fail the import");
         } catch (APIManagementException e) {
             Assert.assertTrue(e.getMessage().contains("Failed to read the image file"));
+        } finally {
+            unreadable.setReadable(true, false);
         }
         Mockito.verifyZeroInteractions(apiProvider);
+    }
+
+    @Test
+    public void testOversizedThumbnailIsSkipped() throws Exception {
+
+        // One byte over the 1 MB ceiling, with a valid PNG signature so only the size check can reject it
+        byte[] oversized = new byte[1024 * 1024 + 1];
+        System.arraycopy(PNG, 0, oversized, 0, PNG.length);
+
+        assertSkipped("icon.png", oversized);
     }
 
     @Test

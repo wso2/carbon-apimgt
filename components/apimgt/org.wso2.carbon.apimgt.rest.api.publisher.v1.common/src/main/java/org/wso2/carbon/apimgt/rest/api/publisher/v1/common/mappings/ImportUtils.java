@@ -165,6 +165,8 @@ public class ImportUtils {
     private static final byte[] RIFF_SIGNATURE = {0x52, 0x49, 0x46, 0x46};
     private static final byte[] WEBP_SIGNATURE = {0x57, 0x45, 0x42, 0x50};
     private static final int WEBP_SIGNATURE_OFFSET = 8;
+    // Same ceiling the publisher REST API applies to thumbnails uploaded directly
+    private static final long MAX_THUMBNAIL_BYTES = 1024 * 1024;
     // Advanced endpoint config fields that Synapse parses as integers
     private static final String[] ENDPOINT_CONFIG_INTEGER_FIELDS = {APIConstants.ENDPOINT_CONFIG_SUSPEND_DURATION,
             APIConstants.ENDPOINT_CONFIG_RETRY_TIMEOUT, APIConstants.ENDPOINT_CONFIG_RETRY_DELAY};
@@ -3071,7 +3073,8 @@ public class ImportUtils {
         if (imageFolder.isDirectory() && fileArray != null) {
             //This loop locates the icon of the API
             for (File imageFile : fileArray) {
-                if (imageFile != null && updateWithThumbnail(imageFile, apiTypeWrapper, apiProvider)) {
+                if (imageFile != null && imageFile.isFile()
+                        && updateWithThumbnail(imageFile, apiTypeWrapper, apiProvider)) {
                     //the loop is terminated after successfully locating the icon
                     break;
                 }
@@ -3085,8 +3088,8 @@ public class ImportUtils {
      * @param imageFile      Image file
      * @param apiTypeWrapper API or API Product to update
      * @param apiProvider    API Provider
-     * @return true if the file was set as the thumbnail, false if it was skipped because its content is not a
-     * supported thumbnail type
+     * @return true if the file was set as the thumbnail, false if it was skipped because it is too large or its
+     * content is not a supported thumbnail type
      * @throws APIManagementException If an error occurs when uploading the thumbnail of the API/API Product
      */
     private static boolean updateWithThumbnail(File imageFile, ApiTypeWrapper apiTypeWrapper,
@@ -3094,6 +3097,12 @@ public class ImportUtils {
 
         Identifier identifier = apiTypeWrapper.getId();
         String tenantDomain = RestApiCommonUtil.getLoggedInUserTenantDomain();
+        if (imageFile.length() > MAX_THUMBNAIL_BYTES) {
+            log.warn("Skipping thumbnail file " + imageFile.getName() + " of API/API Product: "
+                    + identifier.getName() + " as it exceeds the maximum allowed thumbnail size of "
+                    + MAX_THUMBNAIL_BYTES + " bytes.");
+            return false;
+        }
         byte[] imageContent;
         try {
             imageContent = FileUtils.readFileToByteArray(imageFile);

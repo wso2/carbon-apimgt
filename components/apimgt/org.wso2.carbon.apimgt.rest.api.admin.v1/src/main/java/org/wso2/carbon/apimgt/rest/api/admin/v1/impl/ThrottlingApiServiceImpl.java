@@ -1270,19 +1270,17 @@ public class ThrottlingApiServiceImpl implements ThrottlingApiService {
      */
     private static ExportThrottlePolicyDTO preprocessImportedArtifact(String absolutePath, String fileType)
             throws IOException, ParseException {
-        ExportThrottlePolicyDTO importPolicy;
-        FileReader fileReader = new FileReader(absolutePath);
-        if (ImportExportConstants.EXPORT_POLICY_TYPE_YAML.equals(fileType)) {
-            ObjectMapper yamlMapper = new ObjectMapper(new YAMLFactory());
-            importPolicy = yamlMapper.readValue(fileReader, ExportThrottlePolicyDTO.class);
-        } else {
+        try (FileReader fileReader = new FileReader(absolutePath)) {
+            if (ImportExportConstants.EXPORT_POLICY_TYPE_YAML.equals(fileType)) {
+                ObjectMapper yamlMapper = new ObjectMapper(new YAMLFactory());
+                return yamlMapper.readValue(fileReader, ExportThrottlePolicyDTO.class);
+            }
             ObjectMapper mapper = new ObjectMapper();
             JSONParser parser = new JSONParser();
             Object obj = parser.parse(fileReader);
             JSONObject jsonObject = (JSONObject) obj;
-            importPolicy = mapper.convertValue(jsonObject, ExportThrottlePolicyDTO.class);
+            return mapper.convertValue(jsonObject, ExportThrottlePolicyDTO.class);
         }
-        return importPolicy;
     }
 
     /**
