@@ -625,6 +625,8 @@ public final class APIConstants {
         public static final String AI_CONFIGURATION_FAILOVER_CONFIGURATIONS_FAILOVER_ENDPOINTS_LIMIT =
                 "FailoverEndpointsLimit";
         public static final String AI_CONFIGURATION_DEFAULT_REQUEST_TIMEOUT = "DefaultRequestTimout";
+        public static final String AI_CONFIGURATION_FAILOVER_CONFIGURATIONS_HANDLE_TRANSPORT_FAILURES =
+                "HandleTransportFailures";
         public static final String AI_CUSTOM_ERROR_RESPONSE_SEQUENCE = "CustomErrorResponseSequence";
 
         public static final String DESIGN_ASSISTANT = "DesignAssistant";
@@ -1851,6 +1853,8 @@ public final class APIConstants {
     public static final String DISTRIBUTED_THROTTLE_TYPE = "Type";
     public static final String DISTRIBUTED_THROTTLE_SYNC_INTERVAL = "SyncInterval";
     public static final String DISTRIBUTED_THROTTLE_CORE_POOL_SIZE = "CorePoolSize";
+    public static final String DISTRIBUTED_THROTTLE_ENABLE_BATCH_WITH_EVICTION = "EnableBatchWithEviction";
+    public static final String DISTRIBUTED_THROTTLE_BATCH_SIZE = "BatchSize";
     public static final String DISTRIBUTED_THROTTLE_PROPERTIES = "KeyValueStoreOptions";
     public static final String DISTRIBUTED_THROTTLE_HOST = "Host";
     public static final String DISTRIBUTED_THROTTLE_PORT =  "Port";

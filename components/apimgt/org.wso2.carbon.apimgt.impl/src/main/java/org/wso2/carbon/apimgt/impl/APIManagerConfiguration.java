@@ -604,6 +604,9 @@ public class APIManagerConfiguration {
                 OMElement typeElement = element.getFirstChildWithName(new QName(APIConstants.DISTRIBUTED_THROTTLE_TYPE));
                 OMElement syncIntervalElement = element.getFirstChildWithName(new QName(APIConstants.DISTRIBUTED_THROTTLE_SYNC_INTERVAL));
                 OMElement corePoolSizeElement = element.getFirstChildWithName(new QName(APIConstants.DISTRIBUTED_THROTTLE_CORE_POOL_SIZE));
+                OMElement enableBatchWithEvictionElement = element.getFirstChildWithName(
+                        new QName(APIConstants.DISTRIBUTED_THROTTLE_ENABLE_BATCH_WITH_EVICTION));
+                OMElement batchSizeElement = element.getFirstChildWithName(new QName(APIConstants.DISTRIBUTED_THROTTLE_BATCH_SIZE));
                 OMElement propertiesElement = element.getFirstChildWithName(new QName(APIConstants.DISTRIBUTED_THROTTLE_PROPERTIES));
 
                 if (enabledElement != null) {
@@ -624,6 +627,26 @@ public class APIManagerConfiguration {
                         distributedThrottleConfig.setCorePoolSize(Integer.parseInt(corePoolSizeElement.getText()));
                     } catch (NumberFormatException e) {
                         log.warn("Invalid core pool size specified", e);
+                    }
+                }
+                if (enableBatchWithEvictionElement != null
+                        && StringUtils.isNotBlank(enableBatchWithEvictionElement.getText())) {
+                    distributedThrottleConfig.setBatchWithEvictionEnabled(
+                            Boolean.parseBoolean(enableBatchWithEvictionElement.getText().trim()));
+                }
+                if (batchSizeElement != null && StringUtils.isNotBlank(batchSizeElement.getText())) {
+                    try {
+                        int batchSize = Integer.parseInt(batchSizeElement.getText().trim());
+                        if (batchSize >= DistributedThrottleConfig.MIN_BATCH_SIZE) {
+                            distributedThrottleConfig.setBatchSize(batchSize);
+                        } else {
+                            log.warn("Invalid distributed throttling batch size: " + batchSize
+                                    + ". It must be at least " + DistributedThrottleConfig.MIN_BATCH_SIZE
+                                    + ". Using the default: " + DistributedThrottleConfig.DEFAULT_BATCH_SIZE);
+                        }
+                    } catch (NumberFormatException e) {
+                        log.warn("Invalid distributed throttling batch size: " + batchSizeElement.getText()
+                                + ". Using the default: " + DistributedThrottleConfig.DEFAULT_BATCH_SIZE, e);
                     }
                 }
                 if (propertiesElement != null) {
@@ -3172,6 +3195,33 @@ public class APIManagerConfiguration {
                                 defaultRequestTimeoutElement.getText().trim()));
                     } catch (NumberFormatException e) {
                         log.warn("Invalid value for defaultRequestTimeout.", e);
+                    }
+                }
+                OMElement enableFaultFailoverElement =
+                        failoverConfigurationsElement.getFirstChildWithName(new QName(APIConstants.AI
+                                .AI_CONFIGURATION_FAILOVER_CONFIGURATIONS_HANDLE_TRANSPORT_FAILURES));
+                if (enableFaultFailoverElement != null) {
+                    String enableFaultFailoverText = StringUtils.trimToEmpty(enableFaultFailoverElement.getText());
+                    if (enableFaultFailoverText.isEmpty()) {
+                        if (log.isDebugEnabled()) {
+                            log.debug("Model failover on timeouts and connection errors "
+                                    + "(apim.ai.failover_configurations.handle_transport_failures) is not set. "
+                                    + "Using the default: " + failoverConfigurations.isFaultFailoverEnabled());
+                        }
+                    } else if (Boolean.TRUE.toString().equalsIgnoreCase(enableFaultFailoverText)
+                            || Boolean.FALSE.toString().equalsIgnoreCase(enableFaultFailoverText)) {
+                        boolean enableFaultFailover = Boolean.parseBoolean(enableFaultFailoverText);
+                        failoverConfigurations.setFaultFailoverEnabled(enableFaultFailover);
+                        if (log.isDebugEnabled()) {
+                            log.debug("Model failover on timeouts and connection errors "
+                                    + "(apim.ai.failover_configurations.handle_transport_failures) is set to: "
+                                    + enableFaultFailover);
+                        }
+                    } else {
+                        log.warn("Invalid value '" + enableFaultFailoverText + "' for "
+                                + "apim.ai.failover_configurations.handle_transport_failures (model failover on "
+                                + "timeouts and connection errors). Expected true or false. Using the default: "
+                                + failoverConfigurations.isFaultFailoverEnabled());
                     }
                 }
                 aiapiConfigurationsDTO.setFailoverConfigurations(failoverConfigurations);
