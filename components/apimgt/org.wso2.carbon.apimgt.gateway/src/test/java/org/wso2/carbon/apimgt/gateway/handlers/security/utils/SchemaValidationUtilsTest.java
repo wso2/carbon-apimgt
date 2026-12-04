@@ -49,8 +49,10 @@ public class SchemaValidationUtilsTest {
     @Test
     public void testGetQueryParamsWithDoubleQuestionMark() throws Exception {
 
-        // Should not throw an exception.
-        SchemaValidationUtils.getQueryParams("/menu??", PATH);
+        // Only the first '?' starts the query string, so the second '?' is treated as a key with an empty value.
+        Map<String, Collection<String>> queryParams = SchemaValidationUtils.getQueryParams("/menu??", PATH);
+        Assert.assertEquals(1, queryParams.size());
+        Assert.assertEquals(Collections.singleton(""), queryParams.get("?"));
     }
 
     @Test
