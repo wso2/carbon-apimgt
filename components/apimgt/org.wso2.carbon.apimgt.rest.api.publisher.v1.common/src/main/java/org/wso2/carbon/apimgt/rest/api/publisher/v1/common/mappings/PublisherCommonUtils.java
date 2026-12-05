@@ -3387,16 +3387,20 @@ public class PublisherCommonUtils {
         Set<String> ownBases = new HashSet<>();
         for (API sameName : getExistingVersionsOfName(apiProvider, originalAPI.getId().getProviderName(),
                 originalAPI.getId().getApiName(), originalAPI.getId().getProviderName(), organization)) {
-            if (sameName != null && sameName.getContextTemplate() != null) {
+            // Only versions of this API that are API Platform gateway APIs share its context scope; a version on
+            // another gateway type does not exempt the context from the duplicate check.
+            if (sameName != null && sameName.getContextTemplate() != null
+                    && APIConstants.WSO2_API_PLATFORM_GATEWAY.equalsIgnoreCase(sameName.getGatewayType())) {
                 ownBases.add(stripVersionPlaceholder(sameName.getContextTemplate()).toLowerCase());
             }
         }
         if (ownBases.contains(incomingBase.toLowerCase())) {
             return incoming; // a context another version of this same API already uses
         }
-        // The duplicate query compares the stored GATEWAY_VENDOR column (e.g. "wso2"), not the gateway type
-        String gatewayVendor = originalAPI.getGatewayVendor() != null ? originalAPI.getGatewayVendor()
-                : APIConstants.WSO2_GATEWAY_ENVIRONMENT;
+        // The duplicate query compares the GATEWAY_VENDOR column, which holds the gateway type ("APIPlatform") for
+        // an API Platform gateway API; derive it exactly as the DAO does when it stores the API.
+        String gatewayVendor = APIUtil.setGatewayVendorBeforeInsertion(originalAPI.getGatewayVendor(),
+                originalAPI.getGatewayType());
         for (String form : new String[]{incoming, incomingBase, incomingBase + versionSuffix}) {
             if (apiProvider.isDuplicateContextTemplateMatchingOrganizationAndGatewayVendor(form, organization,
                     gatewayVendor)) {
@@ -3454,8 +3458,8 @@ public class PublisherCommonUtils {
                 return;
             }
         }
-        String gatewayVendor = dtoWrapper.getGatewayVendor() != null ? dtoWrapper.getGatewayVendor()
-                : APIConstants.WSO2_GATEWAY_ENVIRONMENT;
+        String gatewayVendor = APIUtil.setGatewayVendorBeforeInsertion(dtoWrapper.getGatewayVendor(),
+                dtoWrapper.getGatewayType());
         if (apiProvider.isDuplicateContextTemplateMatchingOrganizationAndGatewayVendor(contextBase, organization,
                 gatewayVendor)) {
             throw new APIManagementException("Duplicate API context already exists",

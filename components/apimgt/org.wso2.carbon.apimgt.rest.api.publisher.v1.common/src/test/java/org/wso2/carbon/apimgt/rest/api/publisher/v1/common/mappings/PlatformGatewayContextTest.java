@@ -62,6 +62,10 @@ public class PlatformGatewayContextTest {
         PowerMockito.mockStatic(APIUtil.class);
         PowerMockito.when(APIUtil.replaceEmailDomainBack(ArgumentMatchers.anyString()))
                 .thenAnswer(invocation -> invocation.getArgument(0));
+        // same rule as the real helper: the gateway type is what the DAO stores unless it is the Synapse gateway
+        PowerMockito.when(APIUtil.setGatewayVendorBeforeInsertion(ArgumentMatchers.any(), ArgumentMatchers.any()))
+                .thenAnswer(invocation -> !APIConstants.WSO2_SYNAPSE_GATEWAY.equals(invocation.getArgument(1))
+                        ? invocation.getArgument(1) : invocation.getArgument(0));
         apiProvider = Mockito.mock(APIProvider.class);
     }
 
@@ -109,7 +113,7 @@ public class PlatformGatewayContextTest {
 
         List<String> held = Arrays.asList(templates);
         Mockito.when(apiProvider.isDuplicateContextTemplateMatchingOrganizationAndGatewayVendor(
-                ArgumentMatchers.anyString(), ArgumentMatchers.anyString(), ArgumentMatchers.eq("wso2")))
+                ArgumentMatchers.anyString(), ArgumentMatchers.anyString(), ArgumentMatchers.eq(GW)))
                 .thenAnswer(invocation -> held.contains((String) invocation.getArgument(0)));
     }
 
@@ -182,21 +186,39 @@ public class PlatformGatewayContextTest {
     }
 
     @Test
-    public void duplicateCheckUsesStoredGatewayVendorNotGatewayType() throws Exception {
+    public void duplicateCheckUsesTheVendorValueTheDatabaseStores() throws Exception {
+
+        // the DAO stores the gateway type in GATEWAY_VENDOR for a non-Synapse gateway, whatever vendor the DTO has
+        for (String vendor : new String[]{null, "wso2", "custom"}) {
+            Mockito.clearInvocations(apiProvider);
+            API stored = api(NAME, "v1", GW, "/old", ORG);
+            stored.setGatewayVendor(vendor);
+            existing(stored);
+            PublisherCommonUtils.resolveContextForUpdate(stored, dto("/other", true, GW), apiProvider, true);
+            Mockito.verify(apiProvider, Mockito.atLeastOnce())
+                    .isDuplicateContextTemplateMatchingOrganizationAndGatewayVendor(
+                            ArgumentMatchers.anyString(), ArgumentMatchers.eq(ORG), ArgumentMatchers.eq(GW));
+            Mockito.verify(apiProvider, Mockito.never())
+                    .isDuplicateContextTemplateMatchingOrganizationAndGatewayVendor(
+                            ArgumentMatchers.anyString(), ArgumentMatchers.anyString(),
+                            ArgumentMatchers.eq("wso2"));
+        }
+    }
+
+    @Test
+    public void aSiblingOnAnotherGatewayTypeDoesNotExemptTheContext() throws Exception {
 
         API stored = api(NAME, "v1", GW, "/old", ORG);
-        existing(stored);
-        PublisherCommonUtils.resolveContextForUpdate(stored, dto("/other", true, GW), apiProvider, true);
-        Mockito.verify(apiProvider, Mockito.atLeastOnce())
-                .isDuplicateContextTemplateMatchingOrganizationAndGatewayVendor(
-                        ArgumentMatchers.anyString(), ArgumentMatchers.eq(ORG), ArgumentMatchers.eq("wso2"));
-        Mockito.verify(apiProvider, Mockito.never()).isDuplicateContextTemplateMatchingOrganizationAndGatewayVendor(
-                ArgumentMatchers.anyString(), ArgumentMatchers.anyString(), ArgumentMatchers.eq(GW));
-        stored.setGatewayVendor("custom");
-        PublisherCommonUtils.resolveContextForUpdate(stored, dto("/other", true, GW), apiProvider, true);
-        Mockito.verify(apiProvider, Mockito.atLeastOnce())
-                .isDuplicateContextTemplateMatchingOrganizationAndGatewayVendor(
-                        ArgumentMatchers.anyString(), ArgumentMatchers.eq(ORG), ArgumentMatchers.eq("custom"));
+        API otherGatewayVersion = api(NAME, "v2", "Synapse", "/shared/{version}", ORG);
+        existing(stored, otherGatewayVersion);
+        duplicateContext("/shared");
+        try {
+            PublisherCommonUtils.resolveContextForUpdate(stored, dto("/shared", true, GW), apiProvider, true);
+            Assert.fail("expected a conflict");
+        } catch (APIManagementException e) {
+            Assert.assertEquals(ExceptionCodes.API_CONTEXT_ALREADY_EXISTS.getErrorCode(),
+                    e.getErrorHandler().getErrorCode());
+        }
     }
 
     @Test
