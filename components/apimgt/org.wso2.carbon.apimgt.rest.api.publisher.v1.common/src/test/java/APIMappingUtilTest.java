@@ -117,6 +117,49 @@ public class APIMappingUtilTest {
                 endpointConfig.has(APIConstants.IMPLEMENTATION_STATUS));
     }
 
+    /**
+     * Context mapping of APIs owned by the API Platform gateway (issue 21228) next to the existing behaviour for
+     * every other DTO. Columns: context, version, initiatedFromGateway, gatewayType, expected template, expected
+     * context.
+     */
+    @Test
+    public void testContextMappingTable() throws Exception {
+
+        Object[][] rows = {
+                // ordinary APIs: the version segment is always appended / kept (old behaviour, unchanged)
+                {"/test", "1.0.0", null, null, "/test/{version}", "/test/1.0.0"},
+                {"test", "1.0.0", null, null, "/test/{version}", "/test/1.0.0"},
+                {"/x/v2", "v2.0.0", null, null, "/x/v2/{version}", "/x/v2/v2.0.0"},
+                {"/x/{version}", "v1", null, null, "/x/{version}", "/x/v1"},
+                {"/{version}/x", "v1", null, null, "/{version}/x", "/v1/x"},
+                // claims of gateway ownership that are not complete keep the old behaviour
+                {"/x/v2", "v2.0.0", true, "Synapse", "/x/v2/{version}", "/x/v2/v2.0.0"},
+                {"/x/v2", "v2.0.0", true, null, "/x/v2/{version}", "/x/v2/v2.0.0"},
+                {"/x/v2", "v2.0.0", false, "APIPlatform", "/x/v2/{version}", "/x/v2/v2.0.0"},
+                {"/x/v2", "v2.0.0", null, "APIPlatform", "/x/v2/{version}", "/x/v2/v2.0.0"},
+                // API Platform gateway APIs: the context is stored as sent, a {version} placeholder is kept
+                {"/x/v2", "v2.0.0", true, "APIPlatform", "/x/v2", "/x/v2"},
+                {"/shop", "v2", true, "APIPlatform", "/shop", "/shop"},
+                {"shop", "v2", true, "apiplatform", "/shop", "/shop"},
+                {"/x/{version}", "v1", true, "APIPlatform", "/x/{version}", "/x/v1"},
+                {"/{version}/x", "v1", true, "APIPlatform", "/{version}/x", "/v1/x"},
+        };
+        for (Object[] row : rows) {
+            APIDTO dto = new APIDTO();
+            dto.setName("synctest-ctx");
+            dto.setVersion((String) row[1]);
+            dto.setContext((String) row[0]);
+            dto.setInitiatedFromGateway((Boolean) row[2]);
+            dto.setGatewayType((String) row[3]);
+            dto.setLifeCycleStatus(APIConstants.CREATED);
+            dto.setOperations(apidto.getOperations());
+            API model = APIMappingUtil.fromDTOtoAPI(dto, PROVIDER);
+            String label = java.util.Arrays.toString(row);
+            Assert.assertEquals("template " + label, row[4], model.getContextTemplate());
+            Assert.assertEquals("context " + label, row[5], model.getContext());
+        }
+    }
+
     @Test
     public void testWsdlUrlMappingFromDtoToApiModel() throws APIManagementException {
         String expectedUrl = "http://example.com/service?wsdl";

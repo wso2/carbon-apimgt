@@ -460,7 +460,7 @@ public class ImportUtils {
                 }
                 importedApi = PublisherCommonUtils.updateApiAndDefinition(targetApi, importedApiDTO,
                         RestApiCommonUtil.getLoggedInUserProvider(), tokenScopes,
-                        validationResponse, false);
+                        validationResponse, false, true);
             } else {
                 if (targetApi == null && Boolean.TRUE.equals(overwrite)) {
                     log.info("Cannot find : " + importedApiDTO.getName() + "-" + importedApiDTO.getVersion()
@@ -490,7 +490,7 @@ public class ImportUtils {
                     importedApi = PublisherCommonUtils
                             .addAPIWithGeneratedSwaggerDefinition(new APIDTOTypeWrapper(importedApiDTO),
                                     ImportExportConstants.OAS_VERSION_3, importedApiDTO.getProvider(), organization,
-                                    null);
+                                    null, true);
                     // Add/update swagger content except for streaming APIs and GraphQL APIs
                     if (!PublisherCommonUtils.isStreamingAPI(importedApiDTO)
                             && !APIConstants.APITransportType.GRAPHQL.toString().equalsIgnoreCase(apiType)) {

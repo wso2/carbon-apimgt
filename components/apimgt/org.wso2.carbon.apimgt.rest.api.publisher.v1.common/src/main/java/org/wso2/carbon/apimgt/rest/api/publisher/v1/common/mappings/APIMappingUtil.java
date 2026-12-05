@@ -221,7 +221,12 @@ public class APIMappingUtil {
 
         // This is to support the pluggable version strategy
         // if the context does not contain any {version} segment, we use the default version strategy.
-        context = checkAndSetVersionParam(context);
+        // An API owned by the API Platform gateway carries the exact context the gateway serves, so the version
+        // segment is not appended again; a trailing {version} placeholder that was sent is kept.
+        if (!isPlatformGatewayOwned(dto) || originalContext.endsWith(FORWARD_SLASH
+                + RestApiConstants.API_VERSION_PARAM)) {
+            context = checkAndSetVersionParam(context);
+        }
         model.setContextTemplate(context);
 
         context = updateContextWithVersion(dto.getVersion(), originalContext, context);
@@ -1420,6 +1425,31 @@ public class APIMappingUtil {
         PaginationDTO paginationDTO = CommonMappingUtil
                 .getPaginationDTO(limit, offset, size, paginatedNext, paginatedPrevious);
         ((APIMetadataListDTO) apiMetadataListDTO).setPagination(paginationDTO);
+    }
+
+    /**
+     * Checks whether an API DTO describes an API owned by the API Platform gateway, that is it was created by the
+     * gateway (initiatedFromGateway) and its gateway type is APIPlatform.
+     *
+     * @param dto API DTO
+     * @return true if the DTO is owned by the API Platform gateway
+     */
+    public static boolean isPlatformGatewayOwned(APIDTO dto) {
+
+        return dto != null && isPlatformGatewayOwned(dto.isInitiatedFromGateway(), dto.getGatewayType());
+    }
+
+    /**
+     * Checks whether the given flags describe an API owned by the API Platform gateway.
+     *
+     * @param initiatedFromGateway whether the API was initiated from the gateway
+     * @param gatewayType          gateway type of the API
+     * @return true if initiated from the gateway and the gateway type is APIPlatform
+     */
+    public static boolean isPlatformGatewayOwned(Boolean initiatedFromGateway, String gatewayType) {
+
+        return Boolean.TRUE.equals(initiatedFromGateway)
+                && APIConstants.WSO2_API_PLATFORM_GATEWAY.equalsIgnoreCase(gatewayType);
     }
 
     private static String checkAndSetVersionParam(String context) {
