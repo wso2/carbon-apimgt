@@ -810,6 +810,13 @@ public class PublisherCommonUtils {
         apiDtoToUpdate.setProvider(apiIdentifier.getProviderName());
         apiDtoToUpdate.setContext(
                 resolveContextForUpdate(originalAPI, apiDtoToUpdate, apiProvider, platformGatewayImport));
+        if (APIConstants.WSO2_API_PLATFORM_GATEWAY.equalsIgnoreCase(originalAPI.getGatewayType())
+                && originalAPI.isInitiatedFromGateway()) {
+            // Keep the stored ownership whatever the body says, so an ordinary update of a gateway API maps its
+            // context the same way as the import did and does not append the version to it again.
+            apiDtoToUpdate.setGatewayType(originalAPI.getGatewayType());
+            apiDtoToUpdate.setInitiatedFromGateway(true);
+        }
         apiDtoToUpdate.setLifeCycleStatus(originalAPI.getStatus());
         apiDtoToUpdate.setType(APIDTO.TypeEnum.fromValue(originalAPI.getType()));
 
@@ -3334,6 +3341,17 @@ public class PublisherCommonUtils {
     static String resolveContextForUpdate(API originalAPI, APIDTO apiDtoToUpdate, APIProvider apiProvider,
                                           boolean platformGatewayImport) throws APIManagementException {
 
+        return resolveContextForUpdate(originalAPI, apiDtoToUpdate, apiProvider, platformGatewayImport,
+                originalAPI.getOrganization());
+    }
+
+    /**
+     * Same as above with the organization given explicitly, for callers whose stored API does not carry it yet.
+     */
+    static String resolveContextForUpdate(API originalAPI, APIDTO apiDtoToUpdate, APIProvider apiProvider,
+                                          boolean platformGatewayImport, String organization)
+            throws APIManagementException {
+
         String storedTemplate = originalAPI.getContextTemplate();
         if (!platformGatewayImport || !APIMappingUtil.isPlatformGatewayOwned(apiDtoToUpdate)
                 || !APIConstants.WSO2_API_PLATFORM_GATEWAY.equalsIgnoreCase(originalAPI.getGatewayType())
@@ -3341,7 +3359,6 @@ public class PublisherCommonUtils {
             return storedTemplate;
         }
 
-        String organization = originalAPI.getOrganization();
         String incoming = apiDtoToUpdate.getContext().trim();
         incoming = incoming.startsWith("/") ? incoming : ("/" + incoming);
         while (incoming.length() > 1 && incoming.endsWith("/")) {
@@ -3365,20 +3382,22 @@ public class PublisherCommonUtils {
             return incoming;
         }
 
-        Set<String> ownTemplates = new HashSet<>();
+        // The database keeps the context template without the trailing {version}, so own versions are
+        // compared in that form (a sibling stored as /shared/{version} owns /shared).
+        Set<String> ownBases = new HashSet<>();
         for (API sameName : getExistingVersionsOfName(apiProvider, originalAPI.getId().getProviderName(),
                 originalAPI.getId().getApiName(), originalAPI.getId().getProviderName(), organization)) {
             if (sameName != null && sameName.getContextTemplate() != null) {
-                ownTemplates.add(sameName.getContextTemplate());
+                ownBases.add(stripVersionPlaceholder(sameName.getContextTemplate()).toLowerCase());
             }
+        }
+        if (ownBases.contains(incomingBase.toLowerCase())) {
+            return incoming; // a context another version of this same API already uses
         }
         // The duplicate query compares the stored GATEWAY_VENDOR column (e.g. "wso2"), not the gateway type
         String gatewayVendor = originalAPI.getGatewayVendor() != null ? originalAPI.getGatewayVendor()
                 : APIConstants.WSO2_GATEWAY_ENVIRONMENT;
         for (String form : new String[]{incoming, incomingBase, incomingBase + versionSuffix}) {
-            if (ownTemplates.contains(form)) {
-                continue;
-            }
             if (apiProvider.isDuplicateContextTemplateMatchingOrganizationAndGatewayVendor(form, organization,
                     gatewayVendor)) {
                 throw new APIManagementException("Duplicate API context already exists",
@@ -3386,6 +3405,12 @@ public class PublisherCommonUtils {
             }
         }
         return incoming;
+    }
+
+    private static String stripVersionPlaceholder(String template) {
+
+        String suffix = "/" + APIConstants.VERSION_PLACEHOLDER;
+        return template.endsWith(suffix) ? template.substring(0, template.length() - suffix.length()) : template;
     }
 
     /**
@@ -3409,6 +3434,33 @@ public class PublisherCommonUtils {
             result.add(uuid == null ? null : apiProvider.getAPIbyUUID(uuid, organization));
         }
         return result;
+    }
+
+    /**
+     * Replaces the cross-API part of the skipped validation: a new version of a gateway API may use a context its
+     * own versions already use, or a free one, but never a context that belongs to another API.
+     *
+     * @param contextBase context without the trailing {version}, as the database keeps it
+     */
+    private static void checkGatewayContextNotUsedByAnotherAPI(String contextBase, APIDTOTypeWrapper dtoWrapper,
+                                                               APIProvider apiProvider, String username,
+                                                               String organization) throws APIManagementException {
+
+        String providerName = StringUtils.isBlank(dtoWrapper.getProvider()) ? username : dtoWrapper.getProvider();
+        for (API existing : getExistingVersionsOfName(apiProvider, providerName, dtoWrapper.getName(), username,
+                organization)) {
+            if (existing != null && existing.getContextTemplate() != null
+                    && stripVersionPlaceholder(existing.getContextTemplate()).equalsIgnoreCase(contextBase)) {
+                return;
+            }
+        }
+        String gatewayVendor = dtoWrapper.getGatewayVendor() != null ? dtoWrapper.getGatewayVendor()
+                : APIConstants.WSO2_GATEWAY_ENVIRONMENT;
+        if (apiProvider.isDuplicateContextTemplateMatchingOrganizationAndGatewayVendor(contextBase, organization,
+                gatewayVendor)) {
+            throw new APIManagementException("Duplicate API context already exists",
+                    ExceptionCodes.from(ExceptionCodes.API_CONTEXT_ALREADY_EXISTS, contextBase));
+        }
     }
 
     /**
@@ -3582,9 +3634,11 @@ public class PublisherCommonUtils {
         String contextTemplate = context.contains(APIConstants.VERSION_PLACEHOLDER) ?
                 context : context + "/" + APIConstants.VERSION_PLACEHOLDER;
 
-        if (!skipContextTemplateValidation(platformGatewayImport, apiDtoTypeWrapper, apiProvider, apiVersions,
-                username, organization)
-                && !apiProvider.isValidContext(apiDtoTypeWrapper.getProvider(), apiDtoTypeWrapper.getName(),
+        if (skipContextTemplateValidation(platformGatewayImport, apiDtoTypeWrapper, apiProvider, apiVersions,
+                username, organization)) {
+            checkGatewayContextNotUsedByAnotherAPI(context, apiDtoTypeWrapper, apiProvider, username,
+                    organization);
+        } else if (!apiProvider.isValidContext(apiDtoTypeWrapper.getProvider(), apiDtoTypeWrapper.getName(),
                 contextTemplate, username, organization)) {
             throw new APIManagementException(ExceptionCodes.BLOCK_CONDITION_UNSUPPORTED_API_CONTEXT);
         }

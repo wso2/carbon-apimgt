@@ -53,6 +53,15 @@ public class PlatformGatewayCallerWiringTest {
         Assert.assertTrue(common.contains("return addAPIWithGeneratedSwaggerDefinition(dtoWrapper, oasVersion, "
                 + "username, organization, orgInfo, false);"));
         Assert.assertTrue(common.contains("generateSoapToRestSequences, false);"));
+        // an update keeps the stored gateway ownership, so an ordinary update maps the context like the import did
+        Assert.assertTrue(common.contains("apiDtoToUpdate.setGatewayType(originalAPI.getGatewayType());"));
+        Assert.assertTrue(common.contains("apiDtoToUpdate.setInitiatedFromGateway(true);"));
+        // a rejected context must be detected before the existing endpoints are dropped
+        Assert.assertTrue(importUtils.indexOf("PublisherCommonUtils.resolveContextForUpdate(targetApi, "
+                + "importedApiDTO, apiProvider, true,") > 0);
+        Assert.assertTrue(importUtils.indexOf("PublisherCommonUtils.resolveContextForUpdate(targetApi, "
+                + "importedApiDTO, apiProvider, true,") < importUtils.indexOf("dropAPIEndpoints(targetApi, "
+                + "apiProvider);"));
         // the REST create/update endpoints call the public flag-less methods
         Assert.assertTrue(common.contains("prepareForUpdateApi(\n                    originalAPI, "
                 + "(APIDTO) apiDtoToUpdate.getWrappedDTO(), apiProvider, tokenScopes\n            );"));

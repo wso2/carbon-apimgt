@@ -422,6 +422,10 @@ public class ImportUtils {
                     }
                 }
 
+                // Reject a context that belongs to another API before anything of the existing API is dropped
+                PublisherCommonUtils.resolveContextForUpdate(targetApi, importedApiDTO, apiProvider, true,
+                        organization);
+
                 // Drop any API Endpoints (if exists)
                 dropAPIEndpoints(targetApi, apiProvider);
                 targetApi.setOrganization(organization);

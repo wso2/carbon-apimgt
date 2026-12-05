@@ -223,9 +223,27 @@ public class PlatformGatewayContextTest {
         API stored = api(NAME, "v1", GW, "/old/{version}", ORG);
         API otherVersion = api(NAME, "v2", GW, "/shared/{version}", ORG);
         existing(stored, otherVersion);
-        duplicateContext("/shared/{version}");
+        // the database holds the template without the trailing {version}: the sibling's row is /shared
+        duplicateContext("/shared", "/shared/{version}");
         Assert.assertEquals("/shared", PublisherCommonUtils.resolveContextForUpdate(stored,
                 dto("/shared", true, GW), apiProvider, true));
+        Assert.assertEquals("/shared/{version}", PublisherCommonUtils.resolveContextForUpdate(stored,
+                dto("/shared/{version}", true, GW), apiProvider, true));
+    }
+
+    @Test
+    public void updateWithExplicitOrganizationRejectsAConflictForAStoredApiWithoutOrganization() throws Exception {
+
+        API stored = api(NAME, "v1", GW, "/old", null);
+        existing(stored);
+        duplicateContext("/other");
+        try {
+            PublisherCommonUtils.resolveContextForUpdate(stored, dto("/other", true, GW), apiProvider, true, ORG);
+            Assert.fail("expected a conflict");
+        } catch (APIManagementException e) {
+            Assert.assertEquals(ExceptionCodes.API_CONTEXT_ALREADY_EXISTS.getErrorCode(),
+                    e.getErrorHandler().getErrorCode());
+        }
     }
 
     @Test
@@ -290,6 +308,28 @@ public class PlatformGatewayContextTest {
         Assert.assertEquals(MARKER, create(createWrapper(true, GW), true));
         Mockito.verify(apiProvider, Mockito.never()).isValidContext(ArgumentMatchers.any(),
                 ArgumentMatchers.any(), ArgumentMatchers.any(), ArgumentMatchers.any(), ArgumentMatchers.any());
+    }
+
+    @Test
+    public void createSkipStillRejectsAContextHeldByAnotherApi() throws Exception {
+
+        passThroughAfterContextValidation();
+        existing(api(NAME, "v1", GW, "/other", ORG));
+        duplicateContext("/shop"); // a different API name holds /shop
+        Assert.assertEquals(String.valueOf(ExceptionCodes.API_CONTEXT_ALREADY_EXISTS.getErrorCode()),
+                create(createWrapper(true, GW), true));
+    }
+
+    @Test
+    public void createSkipAllowsAFreeContextAndOneUsedByTheSameApisVersions() throws Exception {
+
+        passThroughAfterContextValidation();
+        existing(api(NAME, "v1", GW, "/other", ORG));
+        Assert.assertEquals("free context", MARKER, create(createWrapper(true, GW), true));
+
+        existing(api(NAME, "v1", GW, "/shop/{version}", ORG));
+        duplicateContext("/shop", "/shop/{version}"); // held, but by this API's own version
+        Assert.assertEquals("own context", MARKER, create(createWrapper(true, GW), true));
     }
 
     @Test
