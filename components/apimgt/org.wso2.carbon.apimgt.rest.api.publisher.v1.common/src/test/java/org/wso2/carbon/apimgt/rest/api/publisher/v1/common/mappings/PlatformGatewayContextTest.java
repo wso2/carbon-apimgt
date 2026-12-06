@@ -279,6 +279,75 @@ public class PlatformGatewayContextTest {
                 dto("/t/wso2.com/x", true, GW), apiProvider, true));
     }
 
+    // ------------------------------------------------- edge cases of the version lookup
+
+    @Test
+    public void updateToleratesAVersionListThatApimCannotResolve() throws Exception {
+
+        API stored = api(NAME, "v1", GW, "/old", ORG);
+        // null version list, a version without a uuid, a sibling without a template: none of them exempts the
+        // context or breaks the check
+        Mockito.when(apiProvider.getApiVersionsMatchingApiNameAndOrganization(ArgumentMatchers.eq(NAME),
+                ArgumentMatchers.anyString(), ArgumentMatchers.eq(ORG))).thenReturn(null);
+        duplicateContext();
+        Assert.assertEquals("/new", PublisherCommonUtils.resolveContextForUpdate(stored, dto("/new", true, GW),
+                apiProvider, true));
+
+        Mockito.when(apiProvider.getApiVersionsMatchingApiNameAndOrganization(ArgumentMatchers.eq(NAME),
+                ArgumentMatchers.anyString(), ArgumentMatchers.eq(ORG))).thenReturn(Arrays.asList("v7", "v8"));
+        Mockito.when(apiProvider.getUUIDFromIdentifier(ArgumentMatchers.argThat(id -> id != null
+                && "v8".equals(id.getVersion())), ArgumentMatchers.eq(ORG))).thenReturn("uuid-v8");
+        Mockito.when(apiProvider.getAPIbyUUID("uuid-v8", ORG)).thenReturn(api(NAME, "v8", GW, null, ORG));
+        Assert.assertEquals("/new", PublisherCommonUtils.resolveContextForUpdate(stored, dto("/new", true, GW),
+                apiProvider, true));
+
+        duplicateContext("/new");
+        try {
+            PublisherCommonUtils.resolveContextForUpdate(stored, dto("/new", true, GW), apiProvider, true);
+            Assert.fail("a context held by another API must still be rejected");
+        } catch (APIManagementException e) {
+            Assert.assertEquals(ExceptionCodes.API_CONTEXT_ALREADY_EXISTS.getErrorCode(),
+                    e.getErrorHandler().getErrorCode());
+        }
+    }
+
+    @Test
+    public void createSkipFallsBackToTheStrictCheckWhenAVersionCannotBeResolved() throws Exception {
+
+        passThroughAfterContextValidation();
+        // the name lists a version that APIM cannot load: the skip must not apply
+        Mockito.when(apiProvider.getApiVersionsMatchingApiNameAndOrganization(ArgumentMatchers.eq(NAME),
+                ArgumentMatchers.anyString(), ArgumentMatchers.eq(ORG))).thenReturn(Arrays.asList("v1"));
+        Assert.assertEquals(STRICT_REJECTION, create(createWrapper(true, GW), true));
+    }
+
+    @Test
+    public void createSkipIgnoresSiblingsWithoutATemplateWhenCheckingOtherApis() throws Exception {
+
+        passThroughAfterContextValidation();
+        existing(api(NAME, "v1", GW, null, ORG));
+        duplicateContext("/shop");
+        Assert.assertEquals(String.valueOf(ExceptionCodes.API_CONTEXT_ALREADY_EXISTS.getErrorCode()),
+                create(createWrapper(true, GW), true));
+    }
+
+    @Test
+    public void updateInATenantRejectsAContextHeldByAnotherApi() throws Exception {
+
+        API stored = api(NAME, "v1", GW, "/t/wso2.com/old", "wso2.com");
+        Mockito.when(apiProvider.getApiVersionsMatchingApiNameAndOrganization(ArgumentMatchers.eq(NAME),
+                ArgumentMatchers.anyString(), ArgumentMatchers.eq("wso2.com"))).thenReturn(null);
+        Mockito.when(apiProvider.isDuplicateContextTemplateMatchingOrganizationAndGatewayVendor(
+                "/t/wso2.com/other", "wso2.com", GW)).thenReturn(true);
+        try {
+            PublisherCommonUtils.resolveContextForUpdate(stored, dto("/other", true, GW), apiProvider, true);
+            Assert.fail("expected a conflict");
+        } catch (APIManagementException e) {
+            Assert.assertEquals(ExceptionCodes.API_CONTEXT_ALREADY_EXISTS.getErrorCode(),
+                    e.getErrorHandler().getErrorCode());
+        }
+    }
+
     // ------------------------------------------------------ create path
 
     private APIDTOTypeWrapper createWrapper(Boolean initiated, String gatewayType) {

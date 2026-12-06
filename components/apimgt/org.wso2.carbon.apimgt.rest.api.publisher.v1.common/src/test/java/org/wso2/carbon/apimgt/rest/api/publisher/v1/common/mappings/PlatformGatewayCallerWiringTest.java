@@ -54,8 +54,7 @@ public class PlatformGatewayCallerWiringTest {
                 + "username, organization, orgInfo, false);"));
         Assert.assertTrue(common.contains("generateSoapToRestSequences, false);"));
         // an update keeps the stored gateway ownership, so an ordinary update maps the context like the import did
-        Assert.assertTrue(common.contains("apiDtoToUpdate.setGatewayType(originalAPI.getGatewayType());"));
-        Assert.assertTrue(common.contains("apiDtoToUpdate.setInitiatedFromGateway(true);"));
+        Assert.assertTrue(common.contains("keepStoredPlatformGatewayOwnership(originalAPI, apiDtoToUpdate);"));
         // a rejected context must be detected before the existing endpoints are dropped
         Assert.assertTrue(importUtils.indexOf("PublisherCommonUtils.resolveContextForUpdate(targetApi, "
                 + "importedApiDTO, apiProvider, true,") > 0);

@@ -599,6 +599,23 @@ public class PublisherCommonUtils {
 
 
     /**
+     * Keeps the stored gateway ownership of an API owned by the API Platform gateway on the DTO of an update,
+     * whatever the body says, so an ordinary update maps the context the same way as the import did and does not
+     * append the version to it again. APIs that are not gateway-owned are not touched.
+     *
+     * @param originalAPI    the stored API
+     * @param apiDtoToUpdate the DTO of the update
+     */
+    static void keepStoredPlatformGatewayOwnership(API originalAPI, APIDTO apiDtoToUpdate) {
+
+        if (APIConstants.WSO2_API_PLATFORM_GATEWAY.equalsIgnoreCase(originalAPI.getGatewayType())
+                && originalAPI.isInitiatedFromGateway()) {
+            apiDtoToUpdate.setGatewayType(originalAPI.getGatewayType());
+            apiDtoToUpdate.setInitiatedFromGateway(true);
+        }
+    }
+
+    /**
      * Prepare for API object before updating the API.
      *
      * @param originalAPI    Existing API
@@ -810,13 +827,7 @@ public class PublisherCommonUtils {
         apiDtoToUpdate.setProvider(apiIdentifier.getProviderName());
         apiDtoToUpdate.setContext(
                 resolveContextForUpdate(originalAPI, apiDtoToUpdate, apiProvider, platformGatewayImport));
-        if (APIConstants.WSO2_API_PLATFORM_GATEWAY.equalsIgnoreCase(originalAPI.getGatewayType())
-                && originalAPI.isInitiatedFromGateway()) {
-            // Keep the stored ownership whatever the body says, so an ordinary update of a gateway API maps its
-            // context the same way as the import did and does not append the version to it again.
-            apiDtoToUpdate.setGatewayType(originalAPI.getGatewayType());
-            apiDtoToUpdate.setInitiatedFromGateway(true);
-        }
+        keepStoredPlatformGatewayOwnership(originalAPI, apiDtoToUpdate);
         apiDtoToUpdate.setLifeCycleStatus(originalAPI.getStatus());
         apiDtoToUpdate.setType(APIDTO.TypeEnum.fromValue(originalAPI.getType()));
 
