@@ -297,7 +297,14 @@ public class ExportUtils {
 
         if (apiDtoToReturn.isMCPServerDTO() || (apiDtoToReturn.isAPIDTO() &&
                 !ImportUtils.isAdvertiseOnlyAPI((APIDTO) apiDtoToReturn.getWrappedDTO()))) {
-            addEndpointCertificatesToArchive(archivePath, apiDtoToReturn, tenantId, exportFormat);
+            // Endpoints added to an API on top of its endpoint configuration (for example, the additional endpoints
+            // of an AI API) are not part of the API endpoint configuration. Pass them in so that the certificates of
+            // their URLs are exported together with the ones of the API endpoint configuration.
+            List<APIEndpointInfo> apiEndpoints = null;
+            if (apiDtoToReturn.isAPIDTO() && api != null) {
+                apiEndpoints = apiProvider.getAllAPIEndpointsByUUID(api.getUuid(), organization);
+            }
+            addEndpointCertificatesToArchive(archivePath, apiDtoToReturn, apiEndpoints, tenantId, exportFormat);
             if (log.isDebugEnabled()) {
                 log.debug("Mutual SSL enabled. Exporting client certificates.");
             }
@@ -676,10 +683,25 @@ public class ExportUtils {
     public static void addEndpointCertificatesToArchive(String archivePath, APIDTOTypeWrapper dtoWrapper, int tenantId,
                                                         ExportFormat exportFormat) throws APIImportExportException {
 
-        List<String> productionEndpoints;
-        List<String> sandboxEndpoints;
-        List<String> productionFailovers;
-        List<String> sandboxFailovers;
+        addEndpointCertificatesToArchive(archivePath, dtoWrapper, null, tenantId, exportFormat);
+    }
+
+    /**
+     * Retrieve the endpoint certificates of the API endpoint configuration and of the given API endpoints, and store
+     * those in the archive directory.
+     *
+     * @param archivePath  File path to export the endpoint certificates
+     * @param dtoWrapper   API DTO Wrapper to be exported
+     * @param apiEndpoints Endpoints of the API that are kept apart from its endpoint configuration (for example, the
+     *                     additional endpoints of an AI API). Can be null.
+     * @param tenantId     Tenant id of the user
+     * @param exportFormat Export format of file
+     * @throws APIImportExportException If an error occurs while exporting endpoint certificates
+     */
+    public static void addEndpointCertificatesToArchive(String archivePath, APIDTOTypeWrapper dtoWrapper,
+                                                        List<APIEndpointInfo> apiEndpoints, int tenantId,
+                                                        ExportFormat exportFormat) throws APIImportExportException {
+
         Set<String> uniqueEndpointURLs = new HashSet<>();
         JsonArray endpointCertificatesDetails = new JsonArray();
         Gson gson = new GsonBuilder().setPrettyPrinting().create();
@@ -696,7 +718,10 @@ public class ExportUtils {
                 archivePath + File.separator + ImportExportConstants.ENDPOINT_CERTIFICATES_DIRECTORY;
         CommonUtil.createDirectory(endpointCertsDirectoryPath);
 
-        if (StringUtils.isEmpty(endpointConfigString) || "null".equals(endpointConfigString)) {
+        boolean hasEndpointConfig =
+                StringUtils.isNotEmpty(endpointConfigString) && !"null".equals(endpointConfigString);
+        boolean hasApiEndpoints = apiEndpoints != null && !apiEndpoints.isEmpty();
+        if (!hasEndpointConfig && !hasApiEndpoints) {
             if (log.isDebugEnabled()) {
                 log.debug(
                         "Endpoint Details are empty for API: " + apiName + " " + APIConstants.API_DATA_VERSION + ": " +
@@ -706,17 +731,21 @@ public class ExportUtils {
         }
 
         try {
-            JSONTokener tokener = new JSONTokener(endpointConfigString);
-            JSONObject endpointConfig = new JSONObject(tokener);
-            productionEndpoints = getEndpointURLs(endpointConfig, API_DATA_PRODUCTION_ENDPOINTS, apiName);
-            sandboxEndpoints = getEndpointURLs(endpointConfig, API_DATA_SANDBOX_ENDPOINTS, apiName);
-            productionFailovers = getEndpointURLs(endpointConfig, APIConstants.ENDPOINT_PRODUCTION_FAILOVERS, apiName);
-            sandboxFailovers = getEndpointURLs(endpointConfig, APIConstants.ENDPOINT_SANDBOX_FAILOVERS, apiName);
-
-            uniqueEndpointURLs.addAll(productionEndpoints);
-            uniqueEndpointURLs.addAll(sandboxEndpoints);
-            uniqueEndpointURLs.addAll(productionFailovers);
-            uniqueEndpointURLs.addAll(sandboxFailovers);
+            if (hasEndpointConfig) {
+                JSONTokener tokener = new JSONTokener(endpointConfigString);
+                JSONObject endpointConfig = new JSONObject(tokener);
+                uniqueEndpointURLs.addAll(getAllEndpointURLs(endpointConfig, apiName));
+            }
+            if (hasApiEndpoints) {
+                for (APIEndpointInfo apiEndpoint : apiEndpoints) {
+                    if (apiEndpoint == null || apiEndpoint.getEndpointConfig() == null) {
+                        continue;
+                    }
+                    JSONObject apiEndpointConfig =
+                            new JSONObject(new JSONTokener(gson.toJson(apiEndpoint.getEndpointConfig())));
+                    uniqueEndpointURLs.addAll(getAllEndpointURLs(apiEndpointConfig, apiName));
+                }
+            }
 
             for (String url : uniqueEndpointURLs) {
                 JsonArray certificateListOfUrl =
@@ -1100,6 +1129,25 @@ public class ExportUtils {
             }
         });
         return certificatesList;
+    }
+
+    /**
+     * Get the production, sandbox, production failover and sandbox failover endpoint URLs of an endpoint config.
+     *
+     * @param endpointConfig JSON converted endpoint config
+     * @param apiName        Name of the API, used in error messages
+     * @return List of endpoint URLs
+     * @throws APIImportExportException If an endpoint type of the endpoint config cannot be read
+     */
+    private static List<String> getAllEndpointURLs(JSONObject endpointConfig, String apiName)
+            throws APIImportExportException {
+
+        List<String> urls = new ArrayList<>();
+        urls.addAll(getEndpointURLs(endpointConfig, API_DATA_PRODUCTION_ENDPOINTS, apiName));
+        urls.addAll(getEndpointURLs(endpointConfig, API_DATA_SANDBOX_ENDPOINTS, apiName));
+        urls.addAll(getEndpointURLs(endpointConfig, APIConstants.ENDPOINT_PRODUCTION_FAILOVERS, apiName));
+        urls.addAll(getEndpointURLs(endpointConfig, APIConstants.ENDPOINT_SANDBOX_FAILOVERS, apiName));
+        return urls;
     }
 
     /**
