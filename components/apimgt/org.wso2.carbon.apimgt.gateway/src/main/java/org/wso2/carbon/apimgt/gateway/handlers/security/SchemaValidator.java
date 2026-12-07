@@ -73,6 +73,12 @@ public class SchemaValidator extends AbstractHandler {
         if (openAPI != null) {
             OpenApiInteractionValidator validator = getOpenAPIValidator(openAPI);
             OpenAPIRequest request = new OpenAPIRequest(messageContext);
+            if (request.hasInvalidQueryString()) {
+                String errMessage = "Schema validation failed in the Request: Invalid query string";
+                logger.error(errMessage);
+                GatewayUtils.handleThreat(messageContext, HTTP_SC_CODE, errMessage);
+                return true;
+            }
 
             ValidationReport validationReport = validator.validateRequest(request);
             messageContext.setProperty(APIMgtGatewayConstants.SCHEMA_VALIDATION_REPORT, validationReport);

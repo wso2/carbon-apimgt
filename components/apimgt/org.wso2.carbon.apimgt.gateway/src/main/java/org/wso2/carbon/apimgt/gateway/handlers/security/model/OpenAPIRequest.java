@@ -58,6 +58,7 @@ public class OpenAPIRequest implements Request {
     private Multimap<String, String> headers = ArrayListMultimap.create();
     private Map<String, Collection<String>> queryParams;
     private Optional<String> requestBody;
+    private boolean invalidQueryString;
     /**
      * Build OAI Request from Message Context.
      *
@@ -118,7 +119,21 @@ public class OpenAPIRequest implements Request {
                     messageContext.getProperty(APIMgtGatewayConstants.API_ELECTED_RESOURCE));
         } catch (UnsupportedEncodingException e) {
             logger.error("Failed to decode query string");
+        } catch (IllegalArgumentException e) {
+            // The exception message is not logged as it contains the raw query value, which may hold credentials
+            logger.debug("Query string has an invalid percent-encoding");
+            invalidQueryString = true;
         }
+    }
+
+    /**
+     * Whether the query string of the request could not be decoded.
+     *
+     * @return true if the query string has an invalid percent-encoding.
+     */
+    public boolean hasInvalidQueryString() {
+
+        return invalidQueryString;
     }
 
     @Nonnull

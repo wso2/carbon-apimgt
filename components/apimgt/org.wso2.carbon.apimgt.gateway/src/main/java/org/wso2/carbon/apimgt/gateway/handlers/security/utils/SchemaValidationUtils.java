@@ -85,19 +85,26 @@ public class SchemaValidationUtils {
      * @param path        path without query params.
      * @return Map of Query params.
      * @throws UnsupportedEncodingException When failed to decode
+     * @throws IllegalArgumentException     When a query param name or value has an invalid percent-encoding
      */
     public static Map<String, Collection<String>> getQueryParams(String apiResource, String path)
             throws UnsupportedEncodingException {
 
         Map<String, String> queryParams = new HashMap<>();
-        if (!apiResource.equals(path) && apiResource.contains("?")) {
-            String queryString = apiResource.split("\\?")[1];
+        int queryIndex = apiResource.indexOf('?');
+        if (!apiResource.equals(path) && queryIndex != -1) {
+            // The query is everything after the first '?' (RFC 3986). Empty segments are skipped and a param
+            // without '=' has an empty value, so the OpenAPI definition decides whether the request is valid.
+            String queryString = apiResource.substring(queryIndex + 1);
             String[] query = queryString.split("&");
             for (String keyValue : query) {
-                int idx = keyValue.indexOf("=");
-                queryParams.put(
-                        URLDecoder.decode(keyValue.substring(0, idx), "UTF-8"),
-                        URLDecoder.decode(keyValue.substring(idx + 1), "UTF-8"));
+                if (keyValue.isEmpty()) {
+                    continue;
+                }
+                int idx = keyValue.indexOf('=');
+                String name = idx == -1 ? keyValue : keyValue.substring(0, idx);
+                String value = idx == -1 ? "" : keyValue.substring(idx + 1);
+                queryParams.put(URLDecoder.decode(name, "UTF-8"), URLDecoder.decode(value, "UTF-8"));
             }
         }
         return queryParams.entrySet()

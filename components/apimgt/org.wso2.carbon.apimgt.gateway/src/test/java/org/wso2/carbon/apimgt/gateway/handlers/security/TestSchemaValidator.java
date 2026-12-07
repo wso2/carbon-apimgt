@@ -28,6 +28,7 @@ import org.apache.commons.io.FileUtils;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.apache.synapse.MessageContext;
+import org.apache.synapse.SynapseConstants;
 import org.apache.synapse.config.Entry;
 import org.apache.synapse.config.SynapseConfiguration;
 import org.apache.synapse.core.axis2.Axis2MessageContext;
@@ -38,6 +39,7 @@ import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
 import org.mockito.Mockito;
+import org.mockito.invocation.Invocation;
 import org.wso2.carbon.apimgt.gateway.APIMgtGatewayConstants;
 
 import java.io.File;
@@ -53,6 +55,9 @@ public class TestSchemaValidator {
     private static final String CONTENT_TYPE_HEADER_LOWERCASE = "content-type";
     private static final String TRANSPORT_HEADERS = "TRANSPORT_HEADERS";
     private static final String RESOURCE_TAG = "api.ut.resource";
+    private static final String QUERY_PARAMS_API_CONTEXT = "/pizzashack/1.0.0";
+    private static final String INVALID_QUERY_STRING_MESSAGE =
+            "Schema validation failed in the Request: Invalid query string";
     private MessageContext messageContext;
     private org.apache.axis2.context.MessageContext axis2MsgContext;
     private Handler schemaValidator = new SchemaValidator();
@@ -290,6 +295,79 @@ public class TestSchemaValidator {
         assertBadRequest();
     }
 
+    @Test
+    public void testEmptyQueryStringIsValid() throws IOException {
+        setMockedQueryRequest("/menu", "/menu?");
+        assertValidRequest();
+    }
+
+    @Test
+    public void testAmpersandOnlyQueryStringIsValid() throws IOException {
+        setMockedQueryRequest("/menu", "/menu?&");
+        assertValidRequest();
+    }
+
+    @Test
+    public void testUndefinedQueryParamIsRejected() throws IOException {
+        setMockedQueryRequest("/menu", "/menu?foo=bar");
+        assertBadRequest();
+    }
+
+    @Test
+    public void testUndefinedQueryParamWithoutValueIsRejected() throws IOException {
+        setMockedQueryRequest("/menu", "/menu?flag");
+        assertBadRequest();
+    }
+
+    @Test
+    public void testQuestionMarkAsQueryParamIsRejected() throws IOException {
+        // "/menu??" has the query string "?", a query param named "?" that the API does not define
+        setMockedQueryRequest("/menu", "/menu??");
+        assertBadRequest();
+    }
+
+    @Test
+    public void testAllowEmptyValueQueryParamWithoutValueIsValid() throws IOException {
+        setMockedQueryRequest("/search", "/search?q=pizza&flag");
+        assertValidRequest();
+    }
+
+    @Test
+    public void testQueryParamWithoutValueIsValidatedAsEmptyValue() throws IOException {
+        Assert.assertEquals(getThreatDescription("/search", "/search?q="),
+                getThreatDescription("/search", "/search?q"));
+        Assert.assertEquals(getThreatDescription("/search", "/search?q=pizza&limit="),
+                getThreatDescription("/search", "/search?q=pizza&limit"));
+    }
+
+    @Test
+    public void testEmptySegmentsInQueryStringAreIgnored() throws IOException {
+        setMockedQueryRequest("/search", "/search?q=pizza&&limit=5");
+        assertValidRequest();
+    }
+
+    @Test
+    public void testValidQueryParams() throws IOException {
+        setMockedQueryRequest("/search", "/search?q=pizza&limit=5");
+        assertValidRequest();
+    }
+
+    @Test
+    public void testInvalidQueryParamType() throws IOException {
+        setMockedQueryRequest("/search", "/search?q=pizza&limit=abc");
+        assertBadRequest();
+    }
+
+    @Test
+    public void testMalformedPercentEncodingInQueryStringIsRejected() throws IOException {
+        setMockedQueryRequest("/search", "/search?q=%zz");
+        Assert.assertTrue(schemaValidator.handleRequest(messageContext));
+        Mockito.verify(messageContext).setProperty(APIMgtGatewayConstants.THREAT_FOUND, true);
+        Mockito.verify(messageContext, Mockito.never())
+                .setProperty(Mockito.eq(APIMgtGatewayConstants.SCHEMA_VALIDATION_REPORT), Mockito.any());
+        Assert.assertEquals(INVALID_QUERY_STRING_MESSAGE, getThreatDescription());
+    }
+
     private void assertValidRequest() {
         Assert.assertTrue(schemaValidator.handleRequest(messageContext));
         Mockito.verify(messageContext, Mockito.times(0))
@@ -299,6 +377,58 @@ public class TestSchemaValidator {
     private void assertBadRequest() {
         schemaValidator.handleRequest(messageContext);
         Mockito.verify(messageContext).setProperty(APIMgtGatewayConstants.THREAT_FOUND, true);
+    }
+
+    /**
+     * Runs the handler on a fresh GET request and returns the threat description it set, or null if none.
+     */
+    private String getThreatDescription(String electedResource, String requestPath) throws IOException {
+        before();
+        setMockedQueryRequest(electedResource, requestPath);
+        schemaValidator.handleRequest(messageContext);
+        return getThreatDescription();
+    }
+
+    private String getThreatDescription() {
+        for (Invocation invocation : Mockito.mockingDetails(messageContext).getInvocations()) {
+            if ("setProperty".equals(invocation.getMethod().getName())
+                    && SynapseConstants.ERROR_DETAIL.equals(invocation.getArgument(0))) {
+                return invocation.getArgument(1);
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Mocks a GET request without a body, as received at {@code QUERY_PARAMS_API_CONTEXT + requestPath}.
+     */
+    private void setMockedQueryRequest(String electedResource, String requestPath) throws IOException {
+        File openApiYamlFile = new File(Thread.currentThread().getContextClassLoader().
+                getResource("swaggerEntry/openapi-query-params.yaml").getFile());
+        String swaggerValue = FileUtils.readFileToString(openApiYamlFile);
+        ParseOptions parseOptions = new ParseOptions();
+        parseOptions.setResolveFully(true);
+        OpenAPI openAPI = new OpenAPIParser().readContents(swaggerValue, null, parseOptions).getOpenAPI();
+
+        SOAPFactory fac = OMAbstractFactory.getSOAP12Factory();
+        SOAPEnvelope env = fac.createSOAPEnvelope();
+        fac.createSOAPBody(env);
+        Mockito.doReturn(env).when(messageContext).getEnvelope();
+        Mockito.when(((Axis2MessageContext) messageContext).getAxis2MessageContext()).thenReturn(axis2MsgContext);
+        Mockito.when(axis2MsgContext.getProperty(TRANSPORT_HEADERS)).thenReturn(new HashMap<String, String>());
+        Mockito.when(messageContext.getConfiguration()).thenReturn(synapseConfiguration);
+        Mockito.when((String) messageContext.getProperty(APIMgtGatewayConstants.ELECTED_REQUEST_METHOD))
+                .thenReturn("GET");
+        Mockito.when((String) messageContext.getProperty(APIMgtGatewayConstants.API_ELECTED_RESOURCE))
+                .thenReturn(electedResource);
+        Mockito.when((String) messageContext.getProperty(RESTConstants.REST_SUB_REQUEST_PATH))
+                .thenReturn(requestPath);
+        Mockito.when((String) messageContext.getProperty(RESTConstants.REST_FULL_REQUEST_PATH))
+                .thenReturn(QUERY_PARAMS_API_CONTEXT + requestPath);
+        Mockito.when((String) messageContext.getProperty(APIMgtGatewayConstants.OPEN_API_STRING))
+                .thenReturn(swaggerValue);
+        Mockito.when((OpenAPI) messageContext.getProperty(APIMgtGatewayConstants.OPEN_API_OBJECT))
+                .thenReturn(openAPI);
     }
 
     private void setMockedRequestWithOpenApiYaml(String httpMethod, String resourcePath, String subPath,
