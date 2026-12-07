@@ -128,6 +128,48 @@ public class PublisherCommonUtilsMCPServerEndpointSecurityTest {
                 .encryptAndBase64Encode(ArgumentMatchers.any(byte[].class));
     }
 
+    @Test
+    public void testBasicUpdateNormalizesObjectCustomParameters() throws Exception {
+        MCPServerDTO dto = createMCPServerDTO();
+        dto.setEndpointConfig(endpointConfig(basicEndpointSecurityStage(new LinkedHashMap<>()), null));
+        AtomicReference<MCPServerDTO> mappedDTO = stopAfterMappingAndCaptureDTO();
+
+        assertMappingStop(() -> PublisherCommonUtils.prepareForUpdateApi(
+                createOriginalAPI(null), dto, apiProvider, TOKEN_SCOPES));
+
+        Map stage = getEndpointSecurityStage(mappedDTO.get(),
+                APIConstants.OAuthConstants.ENDPOINT_SECURITY_PRODUCTION);
+        Assert.assertEquals("user", stage.get(APIConstants.OAuthConstants.ENDPOINT_SECURITY_USERNAME));
+        Assert.assertEquals("pass", stage.get(APIConstants.OAuthConstants.ENDPOINT_SECURITY_PASSWORD));
+        Assert.assertTrue(getSerializedCustomParameters(stage).isEmpty());
+        Mockito.verify(cryptoUtil, Mockito.never())
+                .encryptAndBase64Encode(ArgumentMatchers.any(byte[].class));
+    }
+
+    @Test
+    public void testUpdateNormalizesCorruptedOriginalBasicCustomParameters() throws Exception {
+        MCPServerDTO dto = createMCPServerDTO();
+        dto.setEndpointConfig(endpointConfig(basicEndpointSecurityStage("{}"), null));
+        API originalAPI = createOriginalAPI(endpointConfig(
+                basicEndpointSecurityStage(new LinkedHashMap<>()), null));
+        stopAfterMappingAndCaptureDTO();
+
+        assertMappingStop(() -> PublisherCommonUtils.prepareForUpdateApi(
+                originalAPI, dto, apiProvider, TOKEN_SCOPES));
+
+        JSONObject originalEndpointConfig = (JSONObject) new JSONParser().parse(originalAPI.getEndpointConfig());
+        Map originalEndpointSecurity = (Map) originalEndpointConfig.get(APIConstants.ENDPOINT_SECURITY);
+        Map originalProduction = (Map) originalEndpointSecurity.get(
+                APIConstants.OAuthConstants.ENDPOINT_SECURITY_PRODUCTION);
+        Assert.assertEquals("user",
+                originalProduction.get(APIConstants.OAuthConstants.ENDPOINT_SECURITY_USERNAME));
+        Assert.assertEquals("pass",
+                originalProduction.get(APIConstants.OAuthConstants.ENDPOINT_SECURITY_PASSWORD));
+        Assert.assertTrue(getSerializedCustomParameters(originalProduction).isEmpty());
+        Mockito.verify(cryptoUtil, Mockito.never())
+                .encryptAndBase64Encode(ArgumentMatchers.any(byte[].class));
+    }
+
     private static MCPServerDTO createMCPServerDTO() {
         MCPServerDTO dto = new MCPServerDTO();
         dto.setName("EndpointSecurityMCP");
@@ -187,6 +229,16 @@ public class PublisherCommonUtilsMCPServerEndpointSecurityTest {
         return endpointSecurity;
     }
 
+    private static Map<String, Object> basicEndpointSecurityStage(Object customParameters) {
+        Map<String, Object> endpointSecurity = new LinkedHashMap<>();
+        endpointSecurity.put(APIConstants.OAuthConstants.ENDPOINT_SECURITY_ENABLED, true);
+        endpointSecurity.put(APIConstants.OAuthConstants.ENDPOINT_SECURITY_TYPE, "BASIC");
+        endpointSecurity.put(APIConstants.OAuthConstants.ENDPOINT_SECURITY_USERNAME, "user");
+        endpointSecurity.put(APIConstants.OAuthConstants.ENDPOINT_SECURITY_PASSWORD, "pass");
+        endpointSecurity.put(APIConstants.OAuthConstants.OAUTH_CUSTOM_PARAMETERS, customParameters);
+        return endpointSecurity;
+    }
+
     private static AtomicReference<MCPServerDTO> stopAfterMappingAndCaptureDTO() throws Exception {
         AtomicReference<MCPServerDTO> mappedDTO = new AtomicReference<>();
         PowerMockito.mockStatic(APIMappingUtil.class);
@@ -211,19 +263,28 @@ public class PublisherCommonUtilsMCPServerEndpointSecurityTest {
                                                       String expectedClientSecret,
                                                       String expectedCustomParameterValue) throws Exception {
         Assert.assertNotNull("MCP server DTO should reach the mapper", dto);
-        Map endpointConfig = (Map) dto.getEndpointConfig();
-        Map endpointSecurity = (Map) endpointConfig.get(APIConstants.ENDPOINT_SECURITY);
-        Map stage = (Map) endpointSecurity.get(environment);
+        Map stage = getEndpointSecurityStage(dto, environment);
         Assert.assertEquals(expectedClientSecret,
                 stage.get(APIConstants.OAuthConstants.OAUTH_CLIENT_SECRET));
 
-        Object customParametersValue = stage.get(APIConstants.OAuthConstants.OAUTH_CUSTOM_PARAMETERS);
-        Assert.assertTrue("customParameters should use the serialized storage representation",
-                customParametersValue instanceof String);
-        JSONObject customParameters = (JSONObject) new JSONParser().parse((String) customParametersValue);
+        JSONObject customParameters = getSerializedCustomParameters(stage);
         Map customParameter = (Map) customParameters.get("token");
         Assert.assertEquals(expectedCustomParameterValue,
                 customParameter.get(APIConstants.OAuthConstants.CUSTOM_PARAMETERS_VALUE));
+    }
+
+    private static Map getEndpointSecurityStage(MCPServerDTO dto, String environment) {
+        Assert.assertNotNull("MCP server DTO should reach the mapper", dto);
+        Map endpointConfig = (Map) dto.getEndpointConfig();
+        Map endpointSecurity = (Map) endpointConfig.get(APIConstants.ENDPOINT_SECURITY);
+        return (Map) endpointSecurity.get(environment);
+    }
+
+    private static JSONObject getSerializedCustomParameters(Map stage) throws Exception {
+        Object customParametersValue = stage.get(APIConstants.OAuthConstants.OAUTH_CUSTOM_PARAMETERS);
+        Assert.assertTrue("customParameters should use the serialized storage representation",
+                customParametersValue instanceof String);
+        return (JSONObject) new JSONParser().parse((String) customParametersValue);
     }
 
     @FunctionalInterface

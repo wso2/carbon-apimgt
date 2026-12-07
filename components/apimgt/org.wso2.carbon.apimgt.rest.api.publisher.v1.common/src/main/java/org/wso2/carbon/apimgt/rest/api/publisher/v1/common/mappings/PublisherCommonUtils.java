@@ -1154,6 +1154,7 @@ public class PublisherCommonUtils {
             String oldSandboxApiSecret = null;
             Object oldProductionCustomParams = null;
             Object oldSandboxCustomParams = null;
+            boolean oldEndpointConfigNormalized = false;
 
             if (oldEndpointConfig != null && oldEndpointConfig.containsKey(APIConstants.ENDPOINT_SECURITY)) {
                 JSONObject oldEndpointSecurity =
@@ -1170,8 +1171,14 @@ public class PublisherCommonUtils {
                     }
                     if (oldEndpointSecurityProduction.get(
                             APIConstants.OAuthConstants.OAUTH_CUSTOM_PARAMETERS) != null) {
-                        oldProductionCustomParams = parser.parse(oldEndpointSecurityProduction
-                                .get(APIConstants.OAuthConstants.OAUTH_CUSTOM_PARAMETERS).toString());
+                        Object oldProductionCustomParametersValue = oldEndpointSecurityProduction
+                                .get(APIConstants.OAuthConstants.OAUTH_CUSTOM_PARAMETERS);
+                        oldProductionCustomParams = parser.parse(oldProductionCustomParametersValue.toString());
+                        if (oldProductionCustomParametersValue instanceof Map) {
+                            oldEndpointSecurityProduction.put(APIConstants.OAuthConstants.OAUTH_CUSTOM_PARAMETERS,
+                                    JSONObject.toJSONString((Map) oldProductionCustomParametersValue));
+                            oldEndpointConfigNormalized = true;
+                        }
                     }
                 }
                 if (oldEndpointSecurity != null && oldEndpointSecurity.get(
@@ -1186,9 +1193,18 @@ public class PublisherCommonUtils {
                     }
                     if (oldEndpointSecuritySandbox.get(
                             APIConstants.OAuthConstants.OAUTH_CUSTOM_PARAMETERS) != null) {
-                        oldSandboxCustomParams = parser.parse(oldEndpointSecuritySandbox
-                                .get(APIConstants.OAuthConstants.OAUTH_CUSTOM_PARAMETERS).toString());
+                        Object oldSandboxCustomParametersValue = oldEndpointSecuritySandbox
+                                .get(APIConstants.OAuthConstants.OAUTH_CUSTOM_PARAMETERS);
+                        oldSandboxCustomParams = parser.parse(oldSandboxCustomParametersValue.toString());
+                        if (oldSandboxCustomParametersValue instanceof Map) {
+                            oldEndpointSecuritySandbox.put(APIConstants.OAuthConstants.OAUTH_CUSTOM_PARAMETERS,
+                                    JSONObject.toJSONString((Map) oldSandboxCustomParametersValue));
+                            oldEndpointConfigNormalized = true;
+                        }
                     }
+                }
+                if (oldEndpointConfigNormalized) {
+                    originalAPI.setEndpointConfig(oldEndpointConfig.toJSONString());
                 }
             }
 
