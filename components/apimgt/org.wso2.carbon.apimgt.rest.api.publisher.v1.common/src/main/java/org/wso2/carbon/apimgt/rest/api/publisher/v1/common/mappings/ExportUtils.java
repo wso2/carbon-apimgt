@@ -297,14 +297,17 @@ public class ExportUtils {
 
         if (apiDtoToReturn.isMCPServerDTO() || (apiDtoToReturn.isAPIDTO() &&
                 !ImportUtils.isAdvertiseOnlyAPI((APIDTO) apiDtoToReturn.getWrappedDTO()))) {
-            // Endpoints added to an API on top of its endpoint configuration (for example, the additional endpoints
-            // of an AI API) are not part of the API endpoint configuration. Pass them in so that the certificates of
-            // their URLs are exported together with the ones of the API endpoint configuration.
             List<APIEndpointInfo> apiEndpoints = null;
-            if (apiDtoToReturn.isAPIDTO() && api != null) {
-                apiEndpoints = apiProvider.getAllAPIEndpointsByUUID(api.getUuid(), organization);
+            List<Backend> mcpServerBackends = null;
+            if (api != null) {
+                if (apiDtoToReturn.isAPIDTO()) {
+                    apiEndpoints = apiProvider.getAllAPIEndpointsByUUID(api.getUuid(), organization);
+                } else {
+                    mcpServerBackends = apiProvider.getMCPServerBackends(api.getUuid(), organization);
+                }
             }
-            addEndpointCertificatesToArchive(archivePath, apiDtoToReturn, apiEndpoints, tenantId, exportFormat);
+            addEndpointCertificatesToArchive(archivePath, apiDtoToReturn, apiEndpoints, mcpServerBackends, tenantId,
+                    exportFormat);
             if (log.isDebugEnabled()) {
                 log.debug("Mutual SSL enabled. Exporting client certificates.");
             }
@@ -683,23 +686,24 @@ public class ExportUtils {
     public static void addEndpointCertificatesToArchive(String archivePath, APIDTOTypeWrapper dtoWrapper, int tenantId,
                                                         ExportFormat exportFormat) throws APIImportExportException {
 
-        addEndpointCertificatesToArchive(archivePath, dtoWrapper, null, tenantId, exportFormat);
+        addEndpointCertificatesToArchive(archivePath, dtoWrapper, null, null, tenantId, exportFormat);
     }
 
     /**
-     * Retrieve the endpoint certificates of the API endpoint configuration and of the given API endpoints, and store
+     * Retrieve the endpoint certificates of the API, its additional endpoints and its MCP server backends and store
      * those in the archive directory.
      *
-     * @param archivePath  File path to export the endpoint certificates
-     * @param dtoWrapper   API DTO Wrapper to be exported
-     * @param apiEndpoints Endpoints of the API that are kept apart from its endpoint configuration (for example, the
-     *                     additional endpoints of an AI API). Can be null.
-     * @param tenantId     Tenant id of the user
-     * @param exportFormat Export format of file
+     * @param archivePath       File path to export the endpoint certificates
+     * @param dtoWrapper        API DTO Wrapper to be exported
+     * @param apiEndpoints      Additional endpoints of the API
+     * @param mcpServerBackends Backends of the MCP server
+     * @param tenantId          Tenant id of the user
+     * @param exportFormat      Export format of file
      * @throws APIImportExportException If an error occurs while exporting endpoint certificates
      */
     public static void addEndpointCertificatesToArchive(String archivePath, APIDTOTypeWrapper dtoWrapper,
-                                                        List<APIEndpointInfo> apiEndpoints, int tenantId,
+                                                        List<APIEndpointInfo> apiEndpoints,
+                                                        List<Backend> mcpServerBackends, int tenantId,
                                                         ExportFormat exportFormat) throws APIImportExportException {
 
         Set<String> uniqueEndpointURLs = new HashSet<>();
@@ -721,7 +725,8 @@ public class ExportUtils {
         boolean hasEndpointConfig =
                 StringUtils.isNotEmpty(endpointConfigString) && !"null".equals(endpointConfigString);
         boolean hasApiEndpoints = apiEndpoints != null && !apiEndpoints.isEmpty();
-        if (!hasEndpointConfig && !hasApiEndpoints) {
+        boolean hasMcpServerBackends = mcpServerBackends != null && !mcpServerBackends.isEmpty();
+        if (!hasEndpointConfig && !hasApiEndpoints && !hasMcpServerBackends) {
             if (log.isDebugEnabled()) {
                 log.debug(
                         "Endpoint Details are empty for API: " + apiName + " " + APIConstants.API_DATA_VERSION + ": " +
@@ -744,6 +749,15 @@ public class ExportUtils {
                     JSONObject apiEndpointConfig =
                             new JSONObject(new JSONTokener(gson.toJson(apiEndpoint.getEndpointConfig())));
                     uniqueEndpointURLs.addAll(getAllEndpointURLs(apiEndpointConfig, apiName));
+                }
+            }
+            if (hasMcpServerBackends) {
+                for (Backend backend : mcpServerBackends) {
+                    if (backend == null || StringUtils.isEmpty(backend.getEndpointConfig())) {
+                        continue;
+                    }
+                    JSONObject backendEndpointConfig = new JSONObject(new JSONTokener(backend.getEndpointConfig()));
+                    uniqueEndpointURLs.addAll(getAllEndpointURLs(backendEndpointConfig, apiName));
                 }
             }
 
@@ -1132,10 +1146,10 @@ public class ExportUtils {
     }
 
     /**
-     * Get the production, sandbox, production failover and sandbox failover endpoint URLs of an endpoint config.
+     * Get production, sandbox and failover endpoint URLs from endpoint config.
      *
      * @param endpointConfig JSON converted endpoint config
-     * @param apiName        Name of the API, used in error messages
+     * @param apiName        Name of the API
      * @return List of endpoint URLs
      * @throws APIImportExportException If an endpoint type of the endpoint config cannot be read
      */

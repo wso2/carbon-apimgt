@@ -33,11 +33,13 @@ import org.powermock.core.classloader.annotations.PrepareForTest;
 import org.powermock.modules.junit4.PowerMockRunner;
 import org.wso2.carbon.apimgt.api.dto.CertificateMetadataDTO;
 import org.wso2.carbon.apimgt.api.model.APIEndpointInfo;
+import org.wso2.carbon.apimgt.api.model.Backend;
 import org.wso2.carbon.apimgt.impl.certificatemgt.CertificateManagerImpl;
 import org.wso2.carbon.apimgt.impl.importexport.ExportFormat;
 import org.wso2.carbon.apimgt.impl.importexport.ImportExportConstants;
 import org.wso2.carbon.apimgt.impl.importexport.utils.CommonUtil;
 import org.wso2.carbon.apimgt.rest.api.publisher.v1.dto.APIDTO;
+import org.wso2.carbon.apimgt.rest.api.publisher.v1.dto.MCPServerDTO;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -160,6 +162,22 @@ public class ExportUtilsEndpointCertificatesTest {
         return new APIDTOTypeWrapper(apiDto);
     }
 
+    private static APIDTOTypeWrapper mcpServer() {
+
+        MCPServerDTO mcpServerDto = new MCPServerDTO();
+        mcpServerDto.setName("TestMCPServer");
+        mcpServerDto.setVersion("1.0.0");
+        return new APIDTOTypeWrapper(mcpServerDto);
+    }
+
+    private static Backend backend(Map<String, Object> config) {
+
+        Backend backend = new Backend();
+        backend.setName("Default Backend");
+        backend.setEndpointConfigFromMap(config);
+        return backend;
+    }
+
     private String newArchive() throws IOException {
 
         return temporaryFolder.newFolder().getAbsolutePath();
@@ -240,7 +258,7 @@ public class ExportUtilsEndpointCertificatesTest {
         String archivePath = newArchive();
 
         ExportUtils.addEndpointCertificatesToArchive(archivePath, api(productionConfig(DEFAULT_URL)),
-                additionalEndpoints, TENANT_ID, ExportFormat.YAML);
+                additionalEndpoints, null, TENANT_ID, ExportFormat.YAML);
 
         Assert.assertEquals(Arrays.asList(DEFAULT_ALIAS, EXTRA1_ALIAS, EXTRA2_ALIAS),
                 sorted(exportedAliases(archivePath)));
@@ -265,7 +283,7 @@ public class ExportUtilsEndpointCertificatesTest {
         String archivePath = newArchive();
 
         ExportUtils.addEndpointCertificatesToArchive(archivePath, api(productionConfig(DEFAULT_URL)),
-                additionalEndpoints, TENANT_ID, ExportFormat.YAML);
+                additionalEndpoints, null, TENANT_ID, ExportFormat.YAML);
 
         Assert.assertEquals(Arrays.asList("both_prod_alias", "both_sbx_alias", DEFAULT_ALIAS, EXTRA1_ALIAS),
                 sorted(exportedAliases(archivePath)));
@@ -280,7 +298,7 @@ public class ExportUtilsEndpointCertificatesTest {
         String archivePath = newArchive();
 
         ExportUtils.addEndpointCertificatesToArchive(archivePath, api(productionConfig(DEFAULT_URL)),
-                additionalEndpoints, TENANT_ID, ExportFormat.YAML);
+                additionalEndpoints, null, TENANT_ID, ExportFormat.YAML);
 
         Assert.assertEquals(Collections.singletonList(DEFAULT_ALIAS), exportedAliases(archivePath));
     }
@@ -297,7 +315,7 @@ public class ExportUtilsEndpointCertificatesTest {
         String archivePath = newArchive();
 
         ExportUtils.addEndpointCertificatesToArchive(archivePath, api(productionConfig(DEFAULT_URL)),
-                additionalEndpoints, TENANT_ID, ExportFormat.YAML);
+                additionalEndpoints, null, TENANT_ID, ExportFormat.YAML);
 
         List<String> aliases = exportedAliases(archivePath);
         Assert.assertTrue(aliases.contains(DEFAULT_ALIAS));
@@ -322,7 +340,7 @@ public class ExportUtilsEndpointCertificatesTest {
         String archivePath = newArchive();
 
         ExportUtils.addEndpointCertificatesToArchive(archivePath, api(productionConfig(DEFAULT_URL)),
-                additionalEndpoints, TENANT_ID, ExportFormat.YAML);
+                additionalEndpoints, null, TENANT_ID, ExportFormat.YAML);
 
         Assert.assertEquals(Arrays.asList(DEFAULT_ALIAS, EXTRA1_ALIAS, EXTRA2_ALIAS),
                 sorted(exportedAliases(archivePath)));
@@ -340,7 +358,7 @@ public class ExportUtilsEndpointCertificatesTest {
         String archivePath = newArchive();
 
         ExportUtils.addEndpointCertificatesToArchive(archivePath, api(productionConfig(DEFAULT_URL)),
-                additionalEndpoints, TENANT_ID, ExportFormat.YAML);
+                additionalEndpoints, null, TENANT_ID, ExportFormat.YAML);
 
         Assert.assertEquals(Collections.singletonList(DEFAULT_ALIAS), exportedAliases(archivePath));
         Assert.assertEquals(Collections.singletonList(DEFAULT_ALIAS + ".crt"), exportedCertificateFiles(archivePath));
@@ -356,7 +374,7 @@ public class ExportUtilsEndpointCertificatesTest {
                 endpoint("extra2", "SANDBOX", sandboxConfig(EXTRA2_URL)));
         String archivePath = newArchive();
 
-        ExportUtils.addEndpointCertificatesToArchive(archivePath, api(null), additionalEndpoints, TENANT_ID,
+        ExportUtils.addEndpointCertificatesToArchive(archivePath, api(null), additionalEndpoints, null, TENANT_ID,
                 ExportFormat.YAML);
 
         Assert.assertEquals(Arrays.asList(EXTRA1_ALIAS, EXTRA2_ALIAS), sorted(exportedAliases(archivePath)));
@@ -384,11 +402,11 @@ public class ExportUtilsEndpointCertificatesTest {
         String fourArgArchive = newArchive();
         ExportUtils.addEndpointCertificatesToArchive(fourArgArchive, api(config), TENANT_ID, ExportFormat.YAML);
         String nullListArchive = newArchive();
-        ExportUtils.addEndpointCertificatesToArchive(nullListArchive, api(config), null, TENANT_ID,
+        ExportUtils.addEndpointCertificatesToArchive(nullListArchive, api(config), null, null, TENANT_ID,
                 ExportFormat.YAML);
         String emptyListArchive = newArchive();
         ExportUtils.addEndpointCertificatesToArchive(emptyListArchive, api(config),
-                Collections.<APIEndpointInfo>emptyList(), TENANT_ID, ExportFormat.YAML);
+                Collections.<APIEndpointInfo>emptyList(), null, TENANT_ID, ExportFormat.YAML);
 
         Assert.assertEquals(expected, sorted(exportedAliases(fourArgArchive)));
         Assert.assertEquals(expected, sorted(exportedAliases(nullListArchive)));
@@ -407,7 +425,7 @@ public class ExportUtilsEndpointCertificatesTest {
         String archivePath = newArchive();
 
         ExportUtils.addEndpointCertificatesToArchive(archivePath, api(productionConfig(DEFAULT_URL)),
-                additionalEndpoints, TENANT_ID, ExportFormat.YAML);
+                additionalEndpoints, null, TENANT_ID, ExportFormat.YAML);
 
         Assert.assertEquals(Arrays.asList(DEFAULT_ALIAS, EXTRA1_ALIAS), sorted(exportedAliases(archivePath)));
     }
@@ -432,13 +450,45 @@ public class ExportUtilsEndpointCertificatesTest {
         String nullListArchive = newArchive();
         String emptyListArchive = newArchive();
 
-        ExportUtils.addEndpointCertificatesToArchive(nullListArchive, api(null), null, TENANT_ID, ExportFormat.YAML);
+        ExportUtils.addEndpointCertificatesToArchive(nullListArchive, api(null), null, null, TENANT_ID,
+                ExportFormat.YAML);
         ExportUtils.addEndpointCertificatesToArchive(emptyListArchive, api(null),
-                Collections.<APIEndpointInfo>emptyList(), TENANT_ID, ExportFormat.YAML);
+                Collections.<APIEndpointInfo>emptyList(), null, TENANT_ID, ExportFormat.YAML);
 
         Assert.assertTrue(certificatesDirectory(nullListArchive).isDirectory());
         Assert.assertFalse(certificatesFile(nullListArchive).exists());
         Assert.assertTrue(exportedCertificateFiles(nullListArchive).isEmpty());
         Assert.assertFalse(certificatesFile(emptyListArchive).exists());
+    }
+
+    @Test
+    public void testCertificatesOfMcpServerBackendsAreExported() throws Exception {
+
+        registerCertificate(DEFAULT_ALIAS, DEFAULT_URL);
+        registerCertificate(EXTRA1_ALIAS, EXTRA1_URL);
+        registerCertificate(EXTRA2_ALIAS, EXTRA2_URL);
+        Map<String, Object> config = productionConfig(EXTRA1_URL);
+        config.put("sandbox_endpoints", url(EXTRA2_URL));
+        String archivePath = newArchive();
+
+        ExportUtils.addEndpointCertificatesToArchive(archivePath, mcpServer(), null,
+                Collections.singletonList(backend(config)), TENANT_ID, ExportFormat.YAML);
+
+        Assert.assertEquals(Arrays.asList(EXTRA1_ALIAS, EXTRA2_ALIAS), sorted(exportedAliases(archivePath)));
+        Assert.assertEquals(Arrays.asList(EXTRA1_ALIAS + ".crt", EXTRA2_ALIAS + ".crt"),
+                exportedCertificateFiles(archivePath));
+    }
+
+    @Test
+    public void testMcpServerBackendsWithoutEndpointConfigAreSkipped() throws Exception {
+
+        registerCertificate(EXTRA1_ALIAS, EXTRA1_URL);
+        String archivePath = newArchive();
+
+        ExportUtils.addEndpointCertificatesToArchive(archivePath, mcpServer(), null,
+                Arrays.asList(null, backend(null)), TENANT_ID, ExportFormat.YAML);
+
+        Assert.assertFalse(certificatesFile(archivePath).exists());
+        Assert.assertTrue(exportedCertificateFiles(archivePath).isEmpty());
     }
 }

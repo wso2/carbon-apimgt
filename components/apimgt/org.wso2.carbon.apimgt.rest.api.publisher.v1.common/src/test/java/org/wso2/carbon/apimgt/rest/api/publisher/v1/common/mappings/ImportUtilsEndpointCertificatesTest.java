@@ -36,11 +36,13 @@ import org.wso2.carbon.apimgt.api.dto.CertificateMetadataDTO;
 import org.wso2.carbon.apimgt.api.model.API;
 import org.wso2.carbon.apimgt.api.model.APIEndpointInfo;
 import org.wso2.carbon.apimgt.api.model.APIIdentifier;
+import org.wso2.carbon.apimgt.api.model.Backend;
 import org.wso2.carbon.apimgt.impl.certificatemgt.CertificateManagerImpl;
 import org.wso2.carbon.apimgt.impl.certificatemgt.ResponseCode;
 import org.wso2.carbon.apimgt.impl.importexport.ExportFormat;
 import org.wso2.carbon.apimgt.impl.importexport.ImportExportConstants;
 import org.wso2.carbon.apimgt.rest.api.publisher.v1.dto.APIDTO;
+import org.wso2.carbon.apimgt.rest.api.publisher.v1.dto.MCPServerDTO;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
@@ -50,6 +52,7 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -256,6 +259,59 @@ public class ImportUtilsEndpointCertificatesTest {
         certificates.put(DEFAULT_ALIAS, DEFAULT_URL);
         certificates.put(EXTRA1_ALIAS, EXTRA1_URL);
         certificates.put(EXTRA2_ALIAS, EXTRA2_URL);
+        mockCertificateStore(certificates);
+
+        Map<String, Object> defaultConfig = new LinkedHashMap<>();
+        Map<String, Object> defaultUrl = new LinkedHashMap<>();
+        defaultUrl.put("url", DEFAULT_URL);
+        defaultConfig.put("endpoint_type", "http");
+        defaultConfig.put("production_endpoints", defaultUrl);
+        APIDTO apiDto = new APIDTO();
+        apiDto.setName("TestAPI");
+        apiDto.setVersion("1.0.0");
+        apiDto.setEndpointConfig(defaultConfig);
+        String archivePath = temporaryFolder.newFolder().getAbsolutePath();
+
+        ExportUtils.addEndpointCertificatesToArchive(archivePath, new APIDTOTypeWrapper(apiDto),
+                Arrays.asList(additionalEndpoint("extra1", EXTRA1_URL), additionalEndpoint("extra2", EXTRA2_URL),
+                        additionalEndpoint("extra3", "https://default.example.com/v2")), null,
+                TENANT_ID, ExportFormat.YAML);
+        importCertificates(archivePath);
+
+        verifyImported(certificates);
+    }
+
+    @Test
+    public void testExportThenImportRestoresTheCertificatesOfMcpServerBackends() throws Exception {
+
+        Map<String, String> certificates = new LinkedHashMap<>();
+        certificates.put(EXTRA1_ALIAS, EXTRA1_URL);
+        certificates.put(EXTRA2_ALIAS, EXTRA2_URL);
+        mockCertificateStore(certificates);
+        Map<String, Object> config = new LinkedHashMap<>();
+        Map<String, Object> production = new LinkedHashMap<>();
+        Map<String, Object> sandbox = new LinkedHashMap<>();
+        production.put("url", EXTRA1_URL);
+        sandbox.put("url", EXTRA2_URL);
+        config.put("endpoint_type", "http");
+        config.put("production_endpoints", production);
+        config.put("sandbox_endpoints", sandbox);
+        Backend backend = new Backend();
+        backend.setEndpointConfigFromMap(config);
+        MCPServerDTO mcpServerDto = new MCPServerDTO();
+        mcpServerDto.setName("TestMCPServer");
+        mcpServerDto.setVersion("1.0.0");
+        String archivePath = temporaryFolder.newFolder().getAbsolutePath();
+
+        ExportUtils.addEndpointCertificatesToArchive(archivePath, new APIDTOTypeWrapper(mcpServerDto), null,
+                Collections.singletonList(backend), TENANT_ID, ExportFormat.YAML);
+        importCertificates(archivePath);
+
+        verifyImported(certificates);
+    }
+
+    private static void mockCertificateStore(Map<String, String> certificates) throws Exception {
+
         CertificateManagerImpl certificateManager = Mockito.mock(CertificateManagerImpl.class);
         PowerMockito.mockStatic(CertificateManagerImpl.class);
         PowerMockito.when(CertificateManagerImpl.getInstance()).thenReturn(certificateManager);
@@ -276,23 +332,9 @@ public class ImportUtilsEndpointCertificatesTest {
         Mockito.when(certificateManager.getCertificateContent(ArgumentMatchers.eq(TENANT_ID),
                 ArgumentMatchers.anyString())).thenAnswer(invocation -> new ByteArrayInputStream(
                 ("certificate-of-" + invocation.getArgument(1)).getBytes(StandardCharsets.UTF_8)));
+    }
 
-        Map<String, Object> defaultConfig = new LinkedHashMap<>();
-        Map<String, Object> defaultUrl = new LinkedHashMap<>();
-        defaultUrl.put("url", DEFAULT_URL);
-        defaultConfig.put("endpoint_type", "http");
-        defaultConfig.put("production_endpoints", defaultUrl);
-        APIDTO apiDto = new APIDTO();
-        apiDto.setName("TestAPI");
-        apiDto.setVersion("1.0.0");
-        apiDto.setEndpointConfig(defaultConfig);
-        String archivePath = temporaryFolder.newFolder().getAbsolutePath();
-
-        ExportUtils.addEndpointCertificatesToArchive(archivePath, new APIDTOTypeWrapper(apiDto),
-                Arrays.asList(additionalEndpoint("extra1", EXTRA1_URL), additionalEndpoint("extra2", EXTRA2_URL),
-                        additionalEndpoint("extra3", "https://default.example.com/v2")),
-                TENANT_ID, ExportFormat.YAML);
-        importCertificates(archivePath);
+    private void verifyImported(Map<String, String> certificates) throws Exception {
 
         for (Map.Entry<String, String> certificate : certificates.entrySet()) {
             String exportedContent = new String(Base64.encodeBase64(
