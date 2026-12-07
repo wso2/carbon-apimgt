@@ -20,7 +20,6 @@ package org.wso2.carbon.apimgt.rest.api.publisher.v1.common.mappings;
 import org.apache.commons.io.FileUtils;
 import org.junit.After;
 import org.junit.Assert;
-import org.junit.Assume;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -221,19 +220,18 @@ public class ImportUtilsThumbnailTest {
     @Test
     public void testUnreadableImageFileFailsTheImport() throws Exception {
 
-        File unreadable = new File(imageFolder(), "icon.png");
-        writeImage(unreadable.getName(), PNG);
-        // Only meaningful where the file system honours the permission change, which it does not for root
-        Assume.assumeTrue(unreadable.setReadable(false, false));
-        Assume.assumeFalse(unreadable.canRead());
+        // A file that is gone by the time it is read (for example removed after the image folder was listed).
+        // This fails the read regardless of the user the tests run as, unlike removing read permission, which
+        // root ignores
+        File missing = new File(imageFolder(), "icon.png");
+        Assert.assertFalse(missing.exists());
 
         try {
-            addThumbnailImage(apiWrapper());
+            Whitebox.invokeMethod(ImportUtils.class, "updateWithThumbnail", missing, apiWrapper(), apiProvider);
             Assert.fail("Reading an unreadable thumbnail file should fail the import");
         } catch (APIManagementException e) {
             Assert.assertTrue(e.getMessage().contains("Failed to read the image file"));
-        } finally {
-            unreadable.setReadable(true, false);
+            Assert.assertTrue(e.getCause() instanceof IOException);
         }
         Mockito.verifyZeroInteractions(apiProvider);
     }
