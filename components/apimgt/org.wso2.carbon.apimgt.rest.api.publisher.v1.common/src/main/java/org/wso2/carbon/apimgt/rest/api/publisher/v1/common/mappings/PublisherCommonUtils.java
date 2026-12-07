@@ -1143,6 +1143,62 @@ public class PublisherCommonUtils {
         if (apiDtoToUpdate.getOperations() == null || apiDtoToUpdate.getOperations().isEmpty()) {
             throw new APIManagementException(ExceptionCodes.NO_RESOURCES_FOUND);
         }
+        try {
+            JSONParser parser = new JSONParser();
+            String oldEndpointConfigString = originalAPI.getEndpointConfig();
+            JSONObject oldEndpointConfig = null;
+            if (StringUtils.isNotBlank(oldEndpointConfigString)) {
+                oldEndpointConfig = (JSONObject) parser.parse(oldEndpointConfigString);
+            }
+            String oldProductionApiSecret = null;
+            String oldSandboxApiSecret = null;
+            Object oldProductionCustomParams = null;
+            Object oldSandboxCustomParams = null;
+
+            if (oldEndpointConfig != null && oldEndpointConfig.containsKey(APIConstants.ENDPOINT_SECURITY)) {
+                JSONObject oldEndpointSecurity =
+                        (JSONObject) oldEndpointConfig.get(APIConstants.ENDPOINT_SECURITY);
+                if (oldEndpointSecurity != null && oldEndpointSecurity.get(
+                        APIConstants.OAuthConstants.ENDPOINT_SECURITY_PRODUCTION) != null) {
+                    JSONObject oldEndpointSecurityProduction = (JSONObject) oldEndpointSecurity
+                            .get(APIConstants.OAuthConstants.ENDPOINT_SECURITY_PRODUCTION);
+                    if (oldEndpointSecurityProduction.get(APIConstants.OAuthConstants.OAUTH_CLIENT_ID) != null
+                            && oldEndpointSecurityProduction.get(APIConstants.OAuthConstants.OAUTH_CLIENT_SECRET)
+                            != null) {
+                        oldProductionApiSecret = oldEndpointSecurityProduction
+                                .get(APIConstants.OAuthConstants.OAUTH_CLIENT_SECRET).toString();
+                    }
+                    if (oldEndpointSecurityProduction.get(
+                            APIConstants.OAuthConstants.OAUTH_CUSTOM_PARAMETERS) != null) {
+                        oldProductionCustomParams = parser.parse(oldEndpointSecurityProduction
+                                .get(APIConstants.OAuthConstants.OAUTH_CUSTOM_PARAMETERS).toString());
+                    }
+                }
+                if (oldEndpointSecurity != null && oldEndpointSecurity.get(
+                        APIConstants.OAuthConstants.ENDPOINT_SECURITY_SANDBOX) != null) {
+                    JSONObject oldEndpointSecuritySandbox = (JSONObject) oldEndpointSecurity
+                            .get(APIConstants.OAuthConstants.ENDPOINT_SECURITY_SANDBOX);
+                    if (oldEndpointSecuritySandbox.get(APIConstants.OAuthConstants.OAUTH_CLIENT_ID) != null
+                            && oldEndpointSecuritySandbox.get(APIConstants.OAuthConstants.OAUTH_CLIENT_SECRET)
+                            != null) {
+                        oldSandboxApiSecret = oldEndpointSecuritySandbox
+                                .get(APIConstants.OAuthConstants.OAUTH_CLIENT_SECRET).toString();
+                    }
+                    if (oldEndpointSecuritySandbox.get(
+                            APIConstants.OAuthConstants.OAUTH_CUSTOM_PARAMETERS) != null) {
+                        oldSandboxCustomParams = parser.parse(oldEndpointSecuritySandbox
+                                .get(APIConstants.OAuthConstants.OAUTH_CUSTOM_PARAMETERS).toString());
+                    }
+                }
+            }
+
+            Map endpointConfig = (Map) apiDtoToUpdate.getEndpointConfig();
+            encryptEndpointSecurityOAuthCredentials(endpointConfig, CryptoUtil.getDefaultCryptoUtil(),
+                    oldProductionApiSecret, oldSandboxApiSecret, oldProductionCustomParams, oldSandboxCustomParams,
+                    new APIDTOTypeWrapper(apiDtoToUpdate));
+        } catch (ParseException | CryptoException e) {
+            throw new APIManagementException("Error while processing MCP server endpoint security credentials", e);
+        }
         API apiToUpdate = APIMappingUtil.fromMCPServerDTOtoAPI(apiDtoToUpdate, apiIdentifier.getProviderName());
         if (APIConstants.PUBLIC_STORE_VISIBILITY.equals(apiToUpdate.getVisibility())) {
             apiToUpdate.setVisibleRoles(StringUtils.EMPTY);
