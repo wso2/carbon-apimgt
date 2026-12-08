@@ -1,7 +1,7 @@
 /*
- * Copyright (c) 2005-2011, WSO2 Inc. (http://www.wso2.org) All Rights Reserved.
+ * Copyright (c) (2005-2026), Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 Inc. licenses this file to you under the Apache License,
+ * Choreo Labs licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -11,7 +11,7 @@
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
  * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
- * KIND, either express or implied. See the License for the
+ * KIND, either express or implied.  See the License for the
  * specific language governing permissions and limitations
  * under the License.
  */
@@ -224,6 +224,105 @@ public class APIMgtDAOTest {
         assertNotNull(userApplicationAPIUsages);
 
     }
+
+    @Test
+    public void testGetAllAPIUsageReturnsSubscriptionCreatedTime() throws Exception {
+        long timeBeforeSubscribing = System.currentTimeMillis();
+        int subscriptionId = addSubscriptionToSampleAPI();
+        long timeAfterSubscribing = System.currentTimeMillis();
+        try {
+            String subscriptionUUID = getSubscriptionUUID(subscriptionId);
+            for (SubscribedAPI subscription : getSubscriptionFromAllUsageQueries(subscriptionUUID)) {
+                assertNotNull("createdTime should be returned", subscription.getCreatedTime());
+                long createdTime = Long.parseLong(subscription.getCreatedTime());
+                assertTrue("createdTime should be the epoch milliseconds of when the subscription was added",
+                        createdTime >= timeBeforeSubscribing && createdTime <= timeAfterSubscribing);
+            }
+        } finally {
+            apiMgtDAO.removeSubscriptionById(subscriptionId);
+        }
+    }
+
+    @Test
+    public void testGetAllAPIUsageReturnsNullCreatedTimeWhenNotStored() throws Exception {
+        int subscriptionId = addSubscriptionToSampleAPI();
+        try {
+            setSubscriptionCreatedTimeToNull(subscriptionId);
+            String subscriptionUUID = getSubscriptionUUID(subscriptionId);
+            for (SubscribedAPI subscription : getSubscriptionFromAllUsageQueries(subscriptionUUID)) {
+                assertNull("createdTime should be null when CREATED_TIME is not stored",
+                        subscription.getCreatedTime());
+            }
+        } finally {
+            apiMgtDAO.removeSubscriptionById(subscriptionId);
+        }
+    }
+
+    /**
+     * Subscribes APPLICATION2 (id 101, owned by SUMEDHA) to SUMEDHA's API1. The sample data has no such
+     * subscription, so this does not clash with other tests that subscribe APPLICATION1 to API1.
+     */
+    private int addSubscriptionToSampleAPI() throws Exception {
+        APIIdentifier apiIdentifier = new APIIdentifier("SUMEDHA", "API1", "V1.0.0");
+        apiIdentifier.setTier("T1");
+        apiIdentifier.setId(apiMgtDAO.getAPIID(getSampleAPIUUID()));
+        ApiTypeWrapper apiTypeWrapper = new ApiTypeWrapper(new API(apiIdentifier));
+        return apiMgtDAO.addSubscription(apiTypeWrapper, new Application(101), "UNBLOCKED", "admin");
+    }
+
+    private String getSampleAPIUUID() throws Exception {
+        return apiMgtDAO.getUUIDFromIdentifier(new APIIdentifier("SUMEDHA", "API1", "V1.0.0"), "org1");
+    }
+
+    /**
+     * Returns the given subscription as read by each DAO method that loads subscription usage, so a test can check
+     * all three of them.
+     */
+    private List<SubscribedAPI> getSubscriptionFromAllUsageQueries(String subscriptionUUID) throws Exception {
+        List<SubscribedAPI> subscriptions = new ArrayList<>();
+        subscriptions.add(findSubscription(apiMgtDAO.getAllAPIUsageByProvider("SUMEDHA"), subscriptionUUID));
+        subscriptions.add(findSubscription(apiMgtDAO.getAllAPIUsageByProviderAndApiId(getSampleAPIUUID(), "org1"),
+                subscriptionUUID));
+        subscriptions.add(findSubscription(apiMgtDAO.getAllAPIProductUsageByProvider("SUMEDHA"), subscriptionUUID));
+        return subscriptions;
+    }
+
+    private SubscribedAPI findSubscription(UserApplicationAPIUsage[] usages, String subscriptionUUID) {
+        assertNotNull(usages);
+        for (UserApplicationAPIUsage usage : usages) {
+            for (SubscribedAPI subscription : usage.getApiSubscriptions()) {
+                if (subscriptionUUID.equals(subscription.getUUID())) {
+                    return subscription;
+                }
+            }
+        }
+        Assert.fail("Subscription " + subscriptionUUID + " was not returned");
+        return null;
+    }
+
+    private String getSubscriptionUUID(int subscriptionId) throws SQLException {
+        try (Connection conn = APIMgtDBUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "SELECT UUID FROM AM_SUBSCRIPTION WHERE SUBSCRIPTION_ID = ?")) {
+            ps.setInt(1, subscriptionId);
+            try (ResultSet rs = ps.executeQuery()) {
+                assertTrue("Subscription " + subscriptionId + " should exist", rs.next());
+                return rs.getString("UUID");
+            }
+        }
+    }
+
+    private void setSubscriptionCreatedTimeToNull(int subscriptionId) throws SQLException {
+        try (Connection conn = APIMgtDBUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "UPDATE AM_SUBSCRIPTION SET CREATED_TIME = NULL WHERE SUBSCRIPTION_ID = ?")) {
+            conn.setAutoCommit(false);
+            ps.setInt(1, subscriptionId);
+            assertEquals(1, ps.executeUpdate());
+            conn.commit();
+        }
+    }
+
     @Test
     public void testAddSubscription() throws Exception {
         Application application = new Application(100);

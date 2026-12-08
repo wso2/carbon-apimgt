@@ -61,6 +61,7 @@ return null;
         }
     }
     private SubscriptionStatusEnum subscriptionStatus = null;
+    private String createdTime = null;
 
   /**
    **/
@@ -135,6 +136,24 @@ return null;
     this.subscriptionStatus = subscriptionStatus;
   }
 
+  /**
+   * Time the subscription was created, as epoch milliseconds.
+   **/
+  public SubscriptionDTO createdTime(String createdTime) {
+    this.createdTime = createdTime;
+    return this;
+  }
+
+  
+  @ApiModelProperty(example = "1700000000000", value = "Time the subscription was created, as epoch milliseconds.")
+  @JsonProperty("createdTime")
+  public String getCreatedTime() {
+    return createdTime;
+  }
+  public void setCreatedTime(String createdTime) {
+    this.createdTime = createdTime;
+  }
+
 
   @Override
   public boolean equals(java.lang.Object o) {
@@ -148,12 +167,13 @@ return null;
     return Objects.equals(subscriptionId, subscription.subscriptionId) &&
         Objects.equals(applicationInfo, subscription.applicationInfo) &&
         Objects.equals(throttlingPolicy, subscription.throttlingPolicy) &&
-        Objects.equals(subscriptionStatus, subscription.subscriptionStatus);
+        Objects.equals(subscriptionStatus, subscription.subscriptionStatus) &&
+        Objects.equals(createdTime, subscription.createdTime);
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(subscriptionId, applicationInfo, throttlingPolicy, subscriptionStatus);
+    return Objects.hash(subscriptionId, applicationInfo, throttlingPolicy, subscriptionStatus, createdTime);
   }
 
   @Override
@@ -165,6 +185,7 @@ return null;
     sb.append("    applicationInfo: ").append(toIndentedString(applicationInfo)).append("\n");
     sb.append("    throttlingPolicy: ").append(toIndentedString(throttlingPolicy)).append("\n");
     sb.append("    subscriptionStatus: ").append(toIndentedString(subscriptionStatus)).append("\n");
+    sb.append("    createdTime: ").append(toIndentedString(createdTime)).append("\n");
     sb.append("}");
     return sb.toString();
   }
