@@ -1452,6 +1452,25 @@ public class APIMappingUtil {
                 && APIConstants.WSO2_API_PLATFORM_GATEWAY.equalsIgnoreCase(gatewayType);
     }
 
+    /**
+     * Context shown to clients of the Publisher API (Try Out, export) for a stored context template. A trailing
+     * {version} is removed, except for an API owned by the API Platform gateway: the gateway serves the context
+     * as stored, so a client must see the template to tell /x from /x/{version}.
+     *
+     * @param contextTemplate      stored context template
+     * @param initiatedFromGateway whether the API was initiated from the gateway
+     * @param gatewayType          gateway type of the API
+     * @return the context to put in the DTO
+     */
+    public static String getContextForDto(String contextTemplate, boolean initiatedFromGateway, String gatewayType) {
+
+        String versionSuffix = FORWARD_SLASH + RestApiConstants.API_VERSION_PARAM;
+        if (contextTemplate.endsWith(versionSuffix) && !isPlatformGatewayOwned(initiatedFromGateway, gatewayType)) {
+            return contextTemplate.replace(versionSuffix, EMPTY_STRING);
+        }
+        return contextTemplate;
+    }
+
     private static String checkAndSetVersionParam(String context) {
         // This is to support the new Pluggable version strategy
         // if the context does not contain any {version} segment, we use the default version strategy.
@@ -1738,11 +1757,8 @@ public class APIMappingUtil {
         String providerName = model.getId().getProviderName();
         dto.setProvider(APIUtil.replaceEmailDomainBack(providerName));
         dto.setId(model.getUUID());
-        String context = model.getContextTemplate();
-        if (context.endsWith(FORWARD_SLASH + RestApiConstants.API_VERSION_PARAM)) {
-            context = context.replace(FORWARD_SLASH + RestApiConstants.API_VERSION_PARAM, EMPTY_STRING);
-        }
-        dto.setContext(context);
+        dto.setContext(getContextForDto(model.getContextTemplate(), model.isInitiatedFromGateway(),
+                model.getGatewayType()));
         dto.setCreatedTime(model.getCreatedTime());
         if (model.getLastUpdated() != null) {
             dto.setLastUpdatedTime(Long.toString(model.getLastUpdated().getTime()));

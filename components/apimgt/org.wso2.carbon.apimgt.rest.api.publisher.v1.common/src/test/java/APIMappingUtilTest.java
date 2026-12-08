@@ -160,6 +160,57 @@ public class APIMappingUtilTest {
         }
     }
 
+    /**
+     * Context shown to clients (Publisher Try Out, export) for a stored template. A trailing {version} is removed
+     * for every API except one owned by the API Platform gateway, which is served exactly as stored (issue 21228).
+     * Columns: stored template, initiatedFromGateway, gatewayType, expected DTO context.
+     */
+    @Test
+    public void testContextForDto() throws Exception {
+
+        Object[][] rows = {
+                // ordinary APIs: the trailing {version} is removed, as before
+                {"/x/{version}", false, null, "/x"},
+                {"/x/{version}", false, "Synapse", "/x"},
+                {"/x/{version}", true, "Synapse", "/x"},
+                {"/x/{version}", false, "APIPlatform", "/x"},
+                {"/x", false, null, "/x"},
+                {"/{version}/x", false, null, "/{version}/x"},
+                // API Platform gateway APIs: the template is shown as stored
+                {"/x/{version}", true, "APIPlatform", "/x/{version}"},
+                {"/x/{version}", true, "apiplatform", "/x/{version}"},
+                {"/x", true, "APIPlatform", "/x"},
+                {"/x/v2", true, "APIPlatform", "/x/v2"},
+                {"/{version}/x", true, "APIPlatform", "/{version}/x"},
+        };
+        for (Object[] row : rows) {
+            Assert.assertEquals("context " + java.util.Arrays.toString(row), row[3],
+                    APIMappingUtil.getContextForDto((String) row[0], (Boolean) row[1], (String) row[2]));
+        }
+    }
+
+    /** What the DTO shows for a gateway-owned API imports back to the same stored context. */
+    @Test
+    public void testGatewayOwnedContextSurvivesDtoRoundTrip() throws Exception {
+
+        for (String template : new String[]{"/x/{version}", "/x", "/x/v1"}) {
+            APIDTO dto = new APIDTO();
+            dto.setName("synctest-dto");
+            dto.setVersion("v1");
+            dto.setContext(APIMappingUtil.getContextForDto(template, true, "APIPlatform"));
+            dto.setInitiatedFromGateway(true);
+            dto.setGatewayType("APIPlatform");
+            dto.setLifeCycleStatus(APIConstants.CREATED);
+            dto.setOperations(apidto.getOperations());
+
+            API reimported = APIMappingUtil.fromDTOtoAPI(dto, PROVIDER);
+
+            Assert.assertEquals("template " + template, template, reimported.getContextTemplate());
+            Assert.assertEquals("context " + template, template.replace("{version}", "v1"),
+                    reimported.getContext());
+        }
+    }
+
     @Test
     public void testWsdlUrlMappingFromDtoToApiModel() throws APIManagementException {
         String expectedUrl = "http://example.com/service?wsdl";
