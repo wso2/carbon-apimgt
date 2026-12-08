@@ -16184,6 +16184,7 @@ components:
         createdTime:
           type: string
           readOnly: true
+          nullable: true
           description: Time the subscription was created, as epoch milliseconds.
           example: "1700000000000"
     ThrottlePolicy:
