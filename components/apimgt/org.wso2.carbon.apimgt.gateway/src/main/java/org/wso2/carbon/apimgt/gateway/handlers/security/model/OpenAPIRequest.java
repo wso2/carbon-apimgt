@@ -1,5 +1,5 @@
 /*
- * Copyright (c) (2021-2026), Choreo Labs LLC. (https://choreolabs.com/).
+ * Copyright (c) (2021-2026), Choreo Labs LLC. (https://choreolabs.com).
  *
  * Choreo Labs licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
