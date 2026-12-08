@@ -205,36 +205,36 @@ public class PublisherCommonUtilsMCPServerEndpointSecurityTest {
 
     @Test
     public void testExplicitReplacementsBypassOldSecretValidationAndCrossProviderBoundary() throws Exception {
-        MCPServerDTO dto = createMCPServerDTO();
-        dto.setEndpointConfig(endpointConfig(
-                endpointSecurityStage("replacement-production-secret", "replacement-production-parameter"),
-                endpointSecurityStage("replacement-sandbox-secret", "replacement-sandbox-parameter")));
-        API originalAPI = createOriginalAPI(endpointConfig(
+        assertReplacementCredentialsCrossProviderBoundary(
+                APIConstants.OAuthConstants.OAUTH, APIConstants.OAuthConstants.OAUTH,
                 endpointSecurityStage("unclassifiable-production-secret", "unclassifiable-production-parameter"),
-                endpointSecurityStage("unclassifiable-sandbox-secret", "unclassifiable-sandbox-parameter")));
-        Mockito.when(cryptoUtil.base64DecodeAndDecrypt(ArgumentMatchers.anyString()))
-                .thenThrow(new CryptoException("decryption failed"));
-        AtomicReference<MCPServerDTO> mappedDTO = stopAfterMappingAndCaptureDTO();
+                endpointSecurityStage("unclassifiable-sandbox-secret", "unclassifiable-sandbox-parameter"));
+    }
 
-        assertMappingStop(() -> PublisherCommonUtils.prepareForUpdateApi(
-                originalAPI, dto, apiProvider, TOKEN_SCOPES));
+    @Test
+    public void testLowercaseOAuthReplacementsCrossProviderBoundary() throws Exception {
+        assertReplacementCredentialsCrossProviderBoundary(
+                APIConstants.ENDPOINT_SECURITY_TYPE_OAUTH, APIConstants.ENDPOINT_SECURITY_TYPE_OAUTH,
+                endpointSecurityStage(APIConstants.ENDPOINT_SECURITY_TYPE_OAUTH, true,
+                        "old-production-secret", "old-production-parameter"),
+                endpointSecurityStage(APIConstants.ENDPOINT_SECURITY_TYPE_OAUTH, true,
+                        "old-sandbox-secret", "old-sandbox-parameter"));
+    }
 
-        assertNormalizedAndEncrypted(mappedDTO.get(),
-                APIConstants.OAuthConstants.ENDPOINT_SECURITY_PRODUCTION,
-                "encrypted-replacement-production-secret", "encrypted-replacement-production-parameter");
-        assertNormalizedAndEncrypted(mappedDTO.get(),
-                APIConstants.OAuthConstants.ENDPOINT_SECURITY_SANDBOX,
-                "encrypted-replacement-sandbox-secret", "encrypted-replacement-sandbox-parameter");
-        assertProviderPreservesPreparedCredentials(mappedDTO.get(), originalAPI,
-                APIConstants.OAuthConstants.ENDPOINT_SECURITY_PRODUCTION,
-                "encrypted-replacement-production-secret", "encrypted-replacement-production-parameter");
-        assertProviderPreservesPreparedCredentials(mappedDTO.get(), originalAPI,
-                APIConstants.OAuthConstants.ENDPOINT_SECURITY_SANDBOX,
-                "encrypted-replacement-sandbox-secret", "encrypted-replacement-sandbox-parameter");
-        Mockito.verify(cryptoUtil, Mockito.never())
-                .base64DecodeAndDecrypt(ArgumentMatchers.anyString());
-        Mockito.verify(cryptoUtil, Mockito.times(4))
-                .encryptAndBase64Encode(ArgumentMatchers.any(byte[].class));
+    @Test
+    public void testOAuthReplacementsWithAbsentOldStagesCrossProviderBoundary() throws Exception {
+        assertReplacementCredentialsCrossProviderBoundary(
+                APIConstants.OAuthConstants.OAUTH, APIConstants.ENDPOINT_SECURITY_TYPE_OAUTH, null, null);
+    }
+
+    @Test
+    public void testOAuthReplacementsWithDisabledOldStagesCrossProviderBoundary() throws Exception {
+        assertReplacementCredentialsCrossProviderBoundary(
+                APIConstants.ENDPOINT_SECURITY_TYPE_OAUTH, APIConstants.OAuthConstants.OAUTH,
+                endpointSecurityStage(APIConstants.ENDPOINT_SECURITY_TYPE_OAUTH, false,
+                        "old-production-secret", "old-production-parameter"),
+                endpointSecurityStage(APIConstants.OAuthConstants.OAUTH, false,
+                        "old-sandbox-secret", "old-sandbox-parameter"));
     }
 
     @Test
@@ -356,7 +356,13 @@ public class PublisherCommonUtilsMCPServerEndpointSecurityTest {
     }
 
     private static Map<String, Object> endpointSecurityStage(String clientSecret, String customParameterValue) {
-        return endpointSecurityStage(clientSecret, customParameters(customParameterValue));
+        return endpointSecurityStage(APIConstants.OAuthConstants.OAUTH, true, clientSecret,
+                customParameters(customParameterValue));
+    }
+
+    private static Map<String, Object> endpointSecurityStage(String type, boolean enabled, String clientSecret,
+                                                              String customParameterValue) {
+        return endpointSecurityStage(type, enabled, clientSecret, customParameters(customParameterValue));
     }
 
     private static Map<String, Object> customParameters(String customParameterValue) {
@@ -369,10 +375,14 @@ public class PublisherCommonUtilsMCPServerEndpointSecurityTest {
     }
 
     private static Map<String, Object> endpointSecurityStage(String clientSecret, Object customParameters) {
+        return endpointSecurityStage(APIConstants.OAuthConstants.OAUTH, true, clientSecret, customParameters);
+    }
+
+    private static Map<String, Object> endpointSecurityStage(String type, boolean enabled, String clientSecret,
+                                                              Object customParameters) {
         Map<String, Object> endpointSecurity = new LinkedHashMap<>();
-        endpointSecurity.put(APIConstants.OAuthConstants.ENDPOINT_SECURITY_ENABLED, true);
-        endpointSecurity.put(APIConstants.OAuthConstants.ENDPOINT_SECURITY_TYPE,
-                APIConstants.OAuthConstants.OAUTH);
+        endpointSecurity.put(APIConstants.OAuthConstants.ENDPOINT_SECURITY_ENABLED, enabled);
+        endpointSecurity.put(APIConstants.OAuthConstants.ENDPOINT_SECURITY_TYPE, type);
         endpointSecurity.put(APIConstants.OAuthConstants.OAUTH_CLIENT_ID, "client-id");
         endpointSecurity.put(APIConstants.OAuthConstants.OAUTH_CLIENT_SECRET, clientSecret);
         endpointSecurity.put(APIConstants.OAuthConstants.OAUTH_CUSTOM_PARAMETERS, customParameters);
@@ -423,6 +433,41 @@ public class PublisherCommonUtilsMCPServerEndpointSecurityTest {
                 customParameter.get(APIConstants.OAuthConstants.CUSTOM_PARAMETERS_VALUE));
     }
 
+    private void assertReplacementCredentialsCrossProviderBoundary(String productionType, String sandboxType,
+                                                                    Map<String, Object> oldProduction,
+                                                                    Map<String, Object> oldSandbox) throws Exception {
+        MCPServerDTO dto = createMCPServerDTO();
+        dto.setEndpointConfig(endpointConfig(
+                endpointSecurityStage(productionType, true, "replacement-production-secret",
+                        "replacement-production-parameter"),
+                endpointSecurityStage(sandboxType, true, "replacement-sandbox-secret",
+                        "replacement-sandbox-parameter")));
+        API originalAPI = createOriginalAPI(endpointConfig(oldProduction, oldSandbox));
+        Mockito.when(cryptoUtil.base64DecodeAndDecrypt(ArgumentMatchers.anyString()))
+                .thenThrow(new CryptoException("decryption failed"));
+        AtomicReference<MCPServerDTO> mappedDTO = stopAfterMappingAndCaptureDTO();
+
+        assertMappingStop(() -> PublisherCommonUtils.prepareForUpdateApi(
+                originalAPI, dto, apiProvider, TOKEN_SCOPES));
+
+        assertNormalizedAndEncrypted(mappedDTO.get(),
+                APIConstants.OAuthConstants.ENDPOINT_SECURITY_PRODUCTION,
+                "encrypted-replacement-production-secret", "encrypted-replacement-production-parameter");
+        assertNormalizedAndEncrypted(mappedDTO.get(),
+                APIConstants.OAuthConstants.ENDPOINT_SECURITY_SANDBOX,
+                "encrypted-replacement-sandbox-secret", "encrypted-replacement-sandbox-parameter");
+        assertProviderPreservesPreparedCredentials(mappedDTO.get(), originalAPI,
+                APIConstants.OAuthConstants.ENDPOINT_SECURITY_PRODUCTION,
+                "encrypted-replacement-production-secret", "encrypted-replacement-production-parameter");
+        assertProviderPreservesPreparedCredentials(mappedDTO.get(), originalAPI,
+                APIConstants.OAuthConstants.ENDPOINT_SECURITY_SANDBOX,
+                "encrypted-replacement-sandbox-secret", "encrypted-replacement-sandbox-parameter");
+        Mockito.verify(cryptoUtil, Mockito.never())
+                .base64DecodeAndDecrypt(ArgumentMatchers.anyString());
+        Mockito.verify(cryptoUtil, Mockito.times(4))
+                .encryptAndBase64Encode(ArgumentMatchers.any(byte[].class));
+    }
+
     private static void assertOriginalEndpointSecurity(API originalAPI, String environment,
                                                        String expectedClientSecret,
                                                        String expectedCustomParameterValue) throws Exception {
@@ -448,23 +493,24 @@ public class PublisherCommonUtilsMCPServerEndpointSecurityTest {
         Object provider = Whitebox.newInstance(providerClass);
         Map endpointSecurity = (Map) updatedEndpointConfig.get(APIConstants.ENDPOINT_SECURITY);
         Map stage = (Map) endpointSecurity.get(environment);
-        stage.put(APIConstants.OAuthConstants.ENDPOINT_SECURITY_TYPE,
-                APIConstants.ENDPOINT_SECURITY_TYPE_OAUTH);
+        String endpointSecurityType = (String) stage.get(APIConstants.OAuthConstants.ENDPOINT_SECURITY_TYPE);
         Map oldEndpointSecurity = (Map) oldEndpointConfig.get(APIConstants.ENDPOINT_SECURITY);
         Map oldStage = (Map) oldEndpointSecurity.get(environment);
-        oldStage.put(APIConstants.OAuthConstants.ENDPOINT_SECURITY_TYPE,
-                APIConstants.ENDPOINT_SECURITY_TYPE_OAUTH);
-        Assert.assertEquals(expectedClientSecret,
-                oldStage.get(APIConstants.OAuthConstants.OAUTH_CLIENT_SECRET));
-        JSONObject oldCustomParameters = getSerializedCustomParameters(oldStage);
-        Map oldCustomParameter = (Map) oldCustomParameters.get("token");
-        Assert.assertEquals(expectedCustomParameterValue,
-                oldCustomParameter.get(APIConstants.OAuthConstants.CUSTOM_PARAMETERS_VALUE));
+        if (oldStage != null) {
+            Assert.assertEquals(expectedClientSecret,
+                    oldStage.get(APIConstants.OAuthConstants.OAUTH_CLIENT_SECRET));
+            JSONObject oldCustomParameters = getSerializedCustomParameters(oldStage);
+            Map oldCustomParameter = (Map) oldCustomParameters.get("token");
+            Assert.assertEquals(expectedCustomParameterValue,
+                    oldCustomParameter.get(APIConstants.OAuthConstants.CUSTOM_PARAMETERS_VALUE));
+        }
 
         Whitebox.invokeMethod(provider, "updateEndpointSecurity", updatedEndpointConfig, oldEndpointConfig);
 
         endpointSecurity = (Map) updatedEndpointConfig.get(APIConstants.ENDPOINT_SECURITY);
         stage = (Map) endpointSecurity.get(environment);
+        Assert.assertEquals(endpointSecurityType,
+                stage.get(APIConstants.OAuthConstants.ENDPOINT_SECURITY_TYPE));
         Assert.assertEquals(expectedClientSecret,
                 stage.get(APIConstants.OAuthConstants.OAUTH_CLIENT_SECRET));
         JSONObject customParameters = getSerializedCustomParameters(stage);

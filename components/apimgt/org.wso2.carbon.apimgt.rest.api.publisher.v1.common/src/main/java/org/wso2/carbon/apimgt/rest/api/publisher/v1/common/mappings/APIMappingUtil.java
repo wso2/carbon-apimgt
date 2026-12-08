@@ -2328,7 +2328,7 @@ public class APIMappingUtil {
                                     APIConstants.OAuthConstants.OAUTH_CUSTOM_PARAMETERS, customParameters);
                         }
 
-                        if (APIConstants.OAuthConstants.OAUTH.equals(productionEndpointType)) {
+                        if (APIConstants.ENDPOINT_SECURITY_TYPE_OAUTH.equalsIgnoreCase(productionEndpointType)) {
                             String clientSecret = (String) productionEndpointSecurity
                                     .get(APIConstants.OAuthConstants.OAUTH_CLIENT_SECRET);
                             if (StringUtils.isNotEmpty(clientSecret)) {
@@ -2368,7 +2368,7 @@ public class APIMappingUtil {
                             sandboxEndpointSecurity.put(
                                     APIConstants.OAuthConstants.OAUTH_CUSTOM_PARAMETERS, customParameters);
                         }
-                        if (APIConstants.OAuthConstants.OAUTH.equals(sandboxEndpointType)) {
+                        if (APIConstants.ENDPOINT_SECURITY_TYPE_OAUTH.equalsIgnoreCase(sandboxEndpointType)) {
                             String clientSecret = (String) sandboxEndpointSecurity
                                     .get(APIConstants.OAuthConstants.OAUTH_CLIENT_SECRET);
                             if (StringUtils.isNotEmpty(clientSecret)) {

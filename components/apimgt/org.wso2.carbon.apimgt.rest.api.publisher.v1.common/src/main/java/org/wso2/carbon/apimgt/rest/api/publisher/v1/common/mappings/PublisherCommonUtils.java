@@ -1275,8 +1275,8 @@ public class PublisherCommonUtils {
                 APIConstants.OAuthConstants.ENDPOINT_SECURITY_SANDBOX)) {
             Map stage = (Map) endpointSecurity.get(environment);
             Map oldStage = (Map) oldEndpointSecurity.get(environment);
-            if (stage != null && oldStage != null && APIConstants.OAuthConstants.OAUTH.equals(
-                    stage.get(APIConstants.OAuthConstants.ENDPOINT_SECURITY_TYPE))) {
+            if (stage != null && oldStage != null && APIConstants.ENDPOINT_SECURITY_TYPE_OAUTH.equalsIgnoreCase(
+                    (String) stage.get(APIConstants.OAuthConstants.ENDPOINT_SECURITY_TYPE))) {
                 oldStage.put(APIConstants.OAuthConstants.OAUTH_CLIENT_SECRET,
                         stage.get(APIConstants.OAuthConstants.OAUTH_CLIENT_SECRET));
                 oldStage.put(APIConstants.OAuthConstants.OAUTH_CUSTOM_PARAMETERS,
@@ -1763,7 +1763,10 @@ public class PublisherCommonUtils {
                     endpointSecurityProduction
                             .put(APIConstants.OAuthConstants.OAUTH_CUSTOM_PARAMETERS, customParametersString);
 
-                    if (APIConstants.OAuthConstants.OAUTH.equals(productionEndpointType)) {
+                    if (APIConstants.OAuthConstants.OAUTH.equals(productionEndpointType) ||
+                            (validateMCPServerStoredSecrets &&
+                                    APIConstants.ENDPOINT_SECURITY_TYPE_OAUTH.equalsIgnoreCase(
+                                            productionEndpointType))) {
                         if (endpointSecurityProduction.get(APIConstants.OAuthConstants.OAUTH_CLIENT_SECRET) != null
                                 && StringUtils.isNotBlank(
                                 endpointSecurityProduction.get(APIConstants.OAuthConstants.OAUTH_CLIENT_SECRET)
@@ -1833,7 +1836,10 @@ public class PublisherCommonUtils {
                     endpointSecuritySandbox
                             .put(APIConstants.OAuthConstants.OAUTH_CUSTOM_PARAMETERS, customParametersString);
 
-                    if (APIConstants.OAuthConstants.OAUTH.equals(sandboxEndpointType)) {
+                    if (APIConstants.OAuthConstants.OAUTH.equals(sandboxEndpointType) ||
+                            (validateMCPServerStoredSecrets &&
+                                    APIConstants.ENDPOINT_SECURITY_TYPE_OAUTH.equalsIgnoreCase(
+                                            sandboxEndpointType))) {
                         if (endpointSecuritySandbox.get(APIConstants.OAuthConstants.OAUTH_CLIENT_SECRET) != null
                                 && StringUtils.isNotBlank(
                                 endpointSecuritySandbox.get(APIConstants.OAuthConstants.OAUTH_CLIENT_SECRET)

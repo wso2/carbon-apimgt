@@ -17,6 +17,8 @@
  */
 package org.wso2.carbon.apimgt.rest.api.publisher.v1.common.mappings;
 
+import org.json.simple.JSONObject;
+import org.json.simple.parser.JSONParser;
 import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Test;
@@ -37,7 +39,9 @@ import org.wso2.carbon.apimgt.rest.api.publisher.v1.dto.MCPServerDTO;
 import org.wso2.carbon.apimgt.spec.parser.definitions.OASParserUtil;
 import org.wso2.carbon.core.util.CryptoUtil;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
@@ -52,6 +56,7 @@ public class APIMappingUtilMCPServerEndpointSecurityTest {
             + "\"version\":\"1.0.0\"},\"paths\":{}}";
 
     private APIProvider apiProvider;
+    private CryptoUtil cryptoUtil;
 
     @Before
     public void setUp() throws Exception {
@@ -60,9 +65,15 @@ public class APIMappingUtilMCPServerEndpointSecurityTest {
 
         PowerMockito.mockStatic(APIUtil.class);
         PowerMockito.when(APIUtil.replaceEmailDomainBack(PROVIDER)).thenReturn(PROVIDER);
+        PowerMockito.when(APIUtil.replaceEmailDomain(PROVIDER)).thenReturn(PROVIDER);
         PowerMockito.when(APIUtil.isOrganizationAccessControlEnabled()).thenReturn(false);
+        PowerMockito.when(APIUtil.getDefaultCorsConfiguration()).thenReturn(
+                new CORSConfiguration(false, Collections.emptyList(), false,
+                        Collections.emptyList(), Collections.emptyList()));
 
-        CryptoUtil cryptoUtil = Mockito.mock(CryptoUtil.class);
+        cryptoUtil = Mockito.mock(CryptoUtil.class);
+        Mockito.when(cryptoUtil.base64DecodeAndDecrypt(Mockito.anyString())).thenAnswer(invocation ->
+                ("decrypted-" + invocation.getArgument(0)).getBytes(StandardCharsets.UTF_8));
         PowerMockito.mockStatic(CryptoUtil.class);
         PowerMockito.when(CryptoUtil.getDefaultCryptoUtil()).thenReturn(cryptoUtil);
 
@@ -105,6 +116,63 @@ public class APIMappingUtilMCPServerEndpointSecurityTest {
         assertCustomParametersAreObject(dto, APIConstants.OAuthConstants.ENDPOINT_SECURITY_PRODUCTION);
     }
 
+    @Test
+    public void testOAuthClientSecretsForUppercaseProductionAndLowercaseSandbox() throws Exception {
+        String endpointConfig = endpointConfig(
+                "\"production\":{\"enabled\":true,\"type\":\"OAUTH\",\"clientSecret\":\"production-cipher\"},"
+                        + "\"sandbox\":{\"enabled\":true,\"type\":\"oauth\","
+                        + "\"clientSecret\":\"sandbox-cipher\"}");
+
+        MCPServerDTO dto = APIMappingUtil.fromAPItoMCPServerDTO(createMCPServer(endpointConfig), true, apiProvider);
+
+        assertClientSecret(dto, APIConstants.OAuthConstants.ENDPOINT_SECURITY_PRODUCTION,
+                "decrypted-production-cipher");
+        assertClientSecret(dto, APIConstants.OAuthConstants.ENDPOINT_SECURITY_SANDBOX,
+                "decrypted-sandbox-cipher");
+        Mockito.verify(cryptoUtil, Mockito.times(2)).base64DecodeAndDecrypt(Mockito.anyString());
+    }
+
+    @Test
+    public void testOAuthClientSecretsForLowercaseProductionAndUppercaseSandbox() throws Exception {
+        String endpointConfig = endpointConfig(
+                "\"production\":{\"enabled\":true,\"type\":\"oauth\",\"clientSecret\":\"production-cipher\"},"
+                        + "\"sandbox\":{\"enabled\":true,\"type\":\"OAUTH\","
+                        + "\"clientSecret\":\"sandbox-cipher\"}");
+
+        MCPServerDTO dto = APIMappingUtil.fromAPItoMCPServerDTO(createMCPServer(endpointConfig), true, apiProvider);
+
+        assertClientSecret(dto, APIConstants.OAuthConstants.ENDPOINT_SECURITY_PRODUCTION,
+                "decrypted-production-cipher");
+        assertClientSecret(dto, APIConstants.OAuthConstants.ENDPOINT_SECURITY_SANDBOX,
+                "decrypted-sandbox-cipher");
+        Mockito.verify(cryptoUtil, Mockito.times(2)).base64DecodeAndDecrypt(Mockito.anyString());
+    }
+
+    @Test
+    public void testMCPDTOEndpointSecurityTypesRemainUnchanged() throws Exception {
+        Map<String, Object> production = oauthEndpointSecurity("OAUTH", "production-cipher");
+        Map<String, Object> sandbox = oauthEndpointSecurity("oauth", "sandbox-cipher");
+        Map<String, Object> endpointSecurity = new LinkedHashMap<>();
+        endpointSecurity.put(APIConstants.OAuthConstants.ENDPOINT_SECURITY_PRODUCTION, production);
+        endpointSecurity.put(APIConstants.OAuthConstants.ENDPOINT_SECURITY_SANDBOX, sandbox);
+        Map<String, Object> endpointConfig = new LinkedHashMap<>();
+        endpointConfig.put(APIConstants.ENDPOINT_SECURITY, endpointSecurity);
+        MCPServerDTO dto = createMCPServerDTO(endpointConfig);
+
+        API api = APIMappingUtil.fromMCPServerDTOtoAPI(dto, PROVIDER);
+
+        JSONObject storedEndpointConfig = (JSONObject) new JSONParser().parse(api.getEndpointConfig());
+        Map storedEndpointSecurity = (Map) storedEndpointConfig.get(APIConstants.ENDPOINT_SECURITY);
+        Map storedProduction = (Map) storedEndpointSecurity.get(
+                APIConstants.OAuthConstants.ENDPOINT_SECURITY_PRODUCTION);
+        Map storedSandbox = (Map) storedEndpointSecurity.get(APIConstants.OAuthConstants.ENDPOINT_SECURITY_SANDBOX);
+        Assert.assertEquals("OAUTH", storedProduction.get(APIConstants.OAuthConstants.ENDPOINT_SECURITY_TYPE));
+        Assert.assertEquals("production-cipher",
+                storedProduction.get(APIConstants.OAuthConstants.OAUTH_CLIENT_SECRET));
+        Assert.assertEquals("oauth", storedSandbox.get(APIConstants.OAuthConstants.ENDPOINT_SECURITY_TYPE));
+        Assert.assertEquals("sandbox-cipher", storedSandbox.get(APIConstants.OAuthConstants.OAUTH_CLIENT_SECRET));
+    }
+
     private static API createMCPServer(String endpointConfig) {
         APIIdentifier identifier = new APIIdentifier(PROVIDER, "EndpointSecurityMCP", "1.0.0");
         API api = new API(identifier);
@@ -126,6 +194,27 @@ public class APIMappingUtilMCPServerEndpointSecurityTest {
         return api;
     }
 
+    private static MCPServerDTO createMCPServerDTO(Map<String, Object> endpointConfig) {
+        MCPServerDTO dto = new MCPServerDTO();
+        dto.setName("EndpointSecurityMCP");
+        dto.setVersion("1.0.0");
+        dto.setContext("/endpoint-security-mcp");
+        dto.setEndpointConfig(endpointConfig);
+        dto.setPolicies(Collections.emptyList());
+        dto.setOperations(Collections.emptyList());
+        dto.setCategories(Collections.emptyList());
+        dto.setSecurityScheme(Collections.emptyList());
+        return dto;
+    }
+
+    private static Map<String, Object> oauthEndpointSecurity(String type, String clientSecret) {
+        Map<String, Object> endpointSecurity = new LinkedHashMap<>();
+        endpointSecurity.put(APIConstants.OAuthConstants.ENDPOINT_SECURITY_ENABLED, true);
+        endpointSecurity.put(APIConstants.OAuthConstants.ENDPOINT_SECURITY_TYPE, type);
+        endpointSecurity.put(APIConstants.OAuthConstants.OAUTH_CLIENT_SECRET, clientSecret);
+        return endpointSecurity;
+    }
+
     private static String endpointConfig(String endpointSecurityEntry) {
         return "{\"endpoint_type\":\"http\",\"endpoint_security\":{" + endpointSecurityEntry + "}}";
     }
@@ -138,5 +227,13 @@ public class APIMappingUtilMCPServerEndpointSecurityTest {
         Object customParameters = environmentSecurity.get(APIConstants.OAuthConstants.OAUTH_CUSTOM_PARAMETERS);
         Assert.assertTrue(environment + " customParameters should be represented as a JSON object",
                 customParameters instanceof Map);
+    }
+
+    private static void assertClientSecret(MCPServerDTO dto, String environment, String expectedClientSecret) {
+        Map endpointConfig = (Map) dto.getEndpointConfig();
+        Map endpointSecurity = (Map) endpointConfig.get(APIConstants.ENDPOINT_SECURITY);
+        Map environmentSecurity = (Map) endpointSecurity.get(environment);
+        Assert.assertEquals(expectedClientSecret,
+                environmentSecurity.get(APIConstants.OAuthConstants.OAUTH_CLIENT_SECRET));
     }
 }
