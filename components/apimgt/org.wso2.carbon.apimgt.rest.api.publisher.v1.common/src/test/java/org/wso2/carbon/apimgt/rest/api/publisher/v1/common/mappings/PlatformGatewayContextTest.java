@@ -75,6 +75,7 @@ public class PlatformGatewayContextTest {
 
         API api = new API(new APIIdentifier(PROVIDER, name, version));
         api.setGatewayType(gatewayType);
+        api.setInitiatedFromGateway(true); // an API the gateway created and syncs
         api.setContextTemplate(template);
         api.setOrganization(org);
         return api;
@@ -141,6 +142,20 @@ public class PlatformGatewayContextTest {
             Assert.assertEquals("row " + Arrays.toString(row), "/x/{version}",
                     PublisherCommonUtils.resolveContextForUpdate(stored, dto, apiProvider, (Boolean) row[0]));
         }
+        Mockito.verify(apiProvider, Mockito.never()).isDuplicateContextTemplateMatchingOrganizationAndGatewayVendor(
+                ArgumentMatchers.anyString(), ArgumentMatchers.anyString(), ArgumentMatchers.anyString());
+    }
+
+    @Test
+    public void updateKeepsContextOfAnAPICreatedInThePublisherEvenIfTheImportClaimsGatewayOwnership()
+            throws Exception {
+
+        // An API Platform gateway API created top-down (initiatedFromGateway false) is not governed by the
+        // gateway, so an import that claims ownership must not change its context.
+        API stored = api(NAME, "v1", GW, "/x", ORG);
+        stored.setInitiatedFromGateway(false);
+        Assert.assertEquals("/x", PublisherCommonUtils.resolveContextForUpdate(stored, dto("/other", true, GW),
+                apiProvider, true));
         Mockito.verify(apiProvider, Mockito.never()).isDuplicateContextTemplateMatchingOrganizationAndGatewayVendor(
                 ArgumentMatchers.anyString(), ArgumentMatchers.anyString(), ArgumentMatchers.anyString());
     }

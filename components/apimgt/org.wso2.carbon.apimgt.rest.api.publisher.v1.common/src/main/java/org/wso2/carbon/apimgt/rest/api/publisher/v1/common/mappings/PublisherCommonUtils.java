@@ -3339,8 +3339,9 @@ public class PublisherCommonUtils {
     /**
      * Resolves the context template to store when an API is updated. The stored template always wins, except when
      * the update comes from the import of an API Platform gateway API (platformGatewayImport), the incoming DTO
-     * is gateway-owned (initiatedFromGateway and gatewayType APIPlatform) and the stored API is itself an API
-     * Platform gateway API; then the context sent by the gateway is used.
+     * is gateway-owned (initiatedFromGateway and gatewayType APIPlatform) and the stored API is itself gateway-owned
+     * (an API Platform gateway API created from the gateway, not one created in the Publisher); then the context
+     * sent by the gateway is used.
      *
      * @param originalAPI           stored API
      * @param apiDtoToUpdate        incoming DTO
@@ -3366,6 +3367,7 @@ public class PublisherCommonUtils {
         String storedTemplate = originalAPI.getContextTemplate();
         if (!platformGatewayImport || !APIMappingUtil.isPlatformGatewayOwned(apiDtoToUpdate)
                 || !APIConstants.WSO2_API_PLATFORM_GATEWAY.equalsIgnoreCase(originalAPI.getGatewayType())
+                || !originalAPI.isInitiatedFromGateway()
                 || StringUtils.isBlank(apiDtoToUpdate.getContext())) {
             return storedTemplate;
         }
