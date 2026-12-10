@@ -1016,6 +1016,7 @@ public class ImportUtils {
                 addDocumentation(extractedFolderPath, wrappedApi, apiProvider, organization);
             }
 
+            addEndpointCertificates(extractedFolderPath, importedApi, apiProvider, tenantId);
             addClientCertificates(extractedFolderPath, apiProvider, new ApiTypeWrapper(importedApi),
                     APIConstants.API_KEY_TYPE_PRODUCTION, organization, overwrite, tenantId);
             addClientCertificates(extractedFolderPath, apiProvider, new ApiTypeWrapper(importedApi),
