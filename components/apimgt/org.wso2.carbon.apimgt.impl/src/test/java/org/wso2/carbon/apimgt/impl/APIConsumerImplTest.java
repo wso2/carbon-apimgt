@@ -1,20 +1,20 @@
 /*
-*  Copyright (c) 2017, WSO2 Inc. (http://www.wso2.org) All Rights Reserved.
-*
-*  WSO2 Inc. licenses this file to you under the Apache License,
-*  Version 2.0 (the "License"); you may not use this file except
-*  in compliance with the License.
-*  You may obtain a copy of the License at
-*
-*    http://www.apache.org/licenses/LICENSE-2.0
-*
-* Unless required by applicable law or agreed to in writing,
-* software distributed under the License is distributed on an
-* "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
-* KIND, either express or implied.  See the License for the
-* specific language governing permissions and limitations
-* under the License.
-*/
+ * Copyright (c) 2017-2026, Choreo Labs LLC. (https://choreolabs.com).
+ *
+ * Choreo Labs licenses this file to you under the Apache License,
+ * Version 2.0 (the "License"); you may not use this file except
+ * in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
 
 package org.wso2.carbon.apimgt.impl;
 
@@ -26,6 +26,7 @@ import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.BDDMockito;
 import org.mockito.Mockito;
 import org.mockito.stubbing.Answer;
@@ -2062,5 +2063,175 @@ public class APIConsumerImplTest {
                 .updateSubscriptionStatus(Integer.parseInt(subId),
                         APIConstants.SubscriptionStatus.DELETE_PENDING);
         Mockito.verify(apiMgtDAO, Mockito.times(1)).removeSubscriptionById(Integer.parseInt(subId));
+    }
+
+    private Application prepareApplicationForOwnerChange(String newOwner, boolean validationEnabled,
+                                                         boolean userExists) throws APIManagementException {
+        Application application = new Application("TestApp", new Subscriber("admin"));
+        PowerMockito.when(MultitenantUtils.getTenantDomain(Mockito.anyString())).thenReturn("carbon.super");
+        PowerMockito.when(APIUtil.isApplicationOwnerUserStoreValidationEnabled()).thenReturn(validationEnabled);
+        PowerMockito.when(APIUtil.isUserExist(newOwner)).thenReturn(userExists);
+        PowerMockito.when(APIUtil.isApplicationOwnedBySubscriber(newOwner, "TestApp", "carbon.super"))
+                .thenReturn(false);
+        // The new owner still has an AM_SUBSCRIBER entry (e.g. logged in to the Developer Portal before).
+        Mockito.when(apiMgtDAO.getSubscriber(newOwner)).thenReturn(new Subscriber(newOwner));
+        Mockito.when(apiMgtDAO.updateApplicationOwner(newOwner, application)).thenReturn(true);
+        return application;
+    }
+
+    @Test
+    public void testUpdateApplicationOwnerToUserNotInUserStoreWhenValidationEnabled() throws APIManagementException {
+        String newOwner = "deleteduser";
+        Application application = prepareApplicationForOwnerChange(newOwner, true, false);
+        APIConsumerImpl apiConsumer = new APIConsumerImplWrapper(apiMgtDAO);
+        try {
+            apiConsumer.updateApplicationOwner(newOwner, "carbon.super", application);
+            Assert.fail("Owner change to a user who does not exist in the user store should fail");
+        } catch (APIManagementException e) {
+            assertEquals("User " + newOwner + " doesn't exist in user store", e.getMessage());
+        }
+        Mockito.verify(apiMgtDAO, Mockito.never()).updateApplicationOwner(Mockito.anyString(),
+                Mockito.any(Application.class));
+    }
+
+    @Test
+    public void testUpdateApplicationOwnerToUserNotInUserStoreWhenValidationDisabled()
+            throws APIManagementException {
+        String newOwner = "deleteduser";
+        Application application = prepareApplicationForOwnerChange(newOwner, false, false);
+        APIConsumerImpl apiConsumer = new APIConsumerImplWrapper(apiMgtDAO);
+        // Default behaviour is preserved: an existing subscriber entry is enough.
+        assertTrue(apiConsumer.updateApplicationOwner(newOwner, "carbon.super", application));
+        Mockito.verify(apiMgtDAO, Mockito.times(1)).updateApplicationOwner(newOwner, application);
+        PowerMockito.verifyStatic(APIUtil.class, Mockito.never());
+        APIUtil.isUserExist(newOwner);
+    }
+
+    @Test
+    public void testUpdateApplicationOwnerToExistingUserWhenValidationEnabled() throws APIManagementException {
+        String newOwner = "existinguser";
+        Application application = prepareApplicationForOwnerChange(newOwner, true, true);
+        APIConsumerImpl apiConsumer = new APIConsumerImplWrapper(apiMgtDAO);
+        assertTrue(apiConsumer.updateApplicationOwner(newOwner, "carbon.super", application));
+        Mockito.verify(apiMgtDAO, Mockito.times(1)).updateApplicationOwner(newOwner, application);
+    }
+
+    @Test
+    public void testUpdateApplicationOwnerToUserWithoutSubscriberNotInUserStoreWhenValidationEnabled()
+            throws APIManagementException, UserStoreException {
+        String newOwner = "unknownuser";
+        Application application = prepareApplicationForOwnerChange(newOwner, true, false);
+        // The new owner has never logged in to the Developer Portal, so there is no AM_SUBSCRIBER entry.
+        Mockito.when(apiMgtDAO.getSubscriber(newOwner)).thenReturn(null);
+        APIConsumerImpl apiConsumer = new APIConsumerImplWrapper(apiMgtDAO);
+        try {
+            apiConsumer.updateApplicationOwner(newOwner, "carbon.super", application);
+            Assert.fail("Owner change to a user who does not exist in the user store should fail");
+        } catch (APIManagementException e) {
+            assertEquals("User " + newOwner + " doesn't exist in user store", e.getMessage());
+        }
+        // The new check rejects the user before the subscriber lookup and the subscriber is never added.
+        Mockito.verify(apiMgtDAO, Mockito.never()).getSubscriber(newOwner);
+        Mockito.verify(userStoreManager, Mockito.never()).isExistingUser(Mockito.anyString());
+        Mockito.verify(apiMgtDAO, Mockito.never()).addSubscriber(Mockito.any(Subscriber.class), Mockito.anyString());
+        Mockito.verify(apiMgtDAO, Mockito.never()).updateApplicationOwner(Mockito.anyString(),
+                Mockito.any(Application.class));
+    }
+
+    @Test
+    public void testUpdateApplicationOwnerToUserWithoutSubscriberNotInUserStoreWhenValidationDisabled()
+            throws APIManagementException, UserStoreException {
+        String newOwner = "unknownuser";
+        Application application = prepareApplicationForOwnerChange(newOwner, false, false);
+        Mockito.when(apiMgtDAO.getSubscriber(newOwner)).thenReturn(null);
+        Mockito.when(userStoreManager.isExistingUser(newOwner)).thenReturn(false);
+        APIConsumerImpl apiConsumer = new APIConsumerImplWrapper(apiMgtDAO);
+        // Existing behaviour: a user without a subscriber entry is checked in the user store and rejected.
+        try {
+            apiConsumer.updateApplicationOwner(newOwner, "carbon.super", application);
+            Assert.fail("Owner change to a user without a subscriber entry who is not in the user store should fail");
+        } catch (APIManagementException e) {
+            assertEquals("User " + newOwner + " doesn't exist in user store", e.getMessage());
+        }
+        Mockito.verify(userStoreManager, Mockito.times(1)).isExistingUser(newOwner);
+        PowerMockito.verifyStatic(APIUtil.class, Mockito.never());
+        APIUtil.isUserExist(newOwner);
+        Mockito.verify(apiMgtDAO, Mockito.never()).updateApplicationOwner(Mockito.anyString(),
+                Mockito.any(Application.class));
+    }
+
+    @Test
+    public void testUpdateApplicationOwnerToUserWithoutSubscriberWhenValidationEnabled()
+            throws APIManagementException, UserStoreException {
+        String newOwner = "newuser";
+        Application application = prepareApplicationForOwnerChange(newOwner, true, true);
+        Mockito.when(apiMgtDAO.getSubscriber(newOwner)).thenReturn(null);
+        Mockito.when(userStoreManager.isExistingUser(newOwner)).thenReturn(true);
+        APIConsumerImpl apiConsumer = new APIConsumerImplWrapper(apiMgtDAO);
+        // An existing user who has not logged in yet is added as a subscriber and becomes the owner.
+        assertTrue(apiConsumer.updateApplicationOwner(newOwner, "carbon.super", application));
+        ArgumentCaptor<Subscriber> subscriberCaptor = ArgumentCaptor.forClass(Subscriber.class);
+        Mockito.verify(apiMgtDAO, Mockito.times(1)).addSubscriber(subscriberCaptor.capture(), Mockito.anyString());
+        assertEquals(newOwner, subscriberCaptor.getValue().getName());
+        Mockito.verify(apiMgtDAO, Mockito.times(1)).updateApplicationOwner(newOwner, application);
+    }
+
+    @Test
+    public void testUpdateApplicationOwnerAcrossTenantsWhenValidationEnabled() throws APIManagementException {
+        String newOwner = "user1@tenant1.com";
+        Application application = prepareApplicationForOwnerChange(newOwner, true, true);
+        PowerMockito.when(MultitenantUtils.getTenantDomain(newOwner)).thenReturn("tenant1.com");
+        APIConsumerImpl apiConsumer = new APIConsumerImplWrapper(apiMgtDAO);
+        try {
+            apiConsumer.updateApplicationOwner(newOwner, "carbon.super", application);
+            Assert.fail("Owner change to a user in another tenant should fail");
+        } catch (APIManagementException e) {
+            assertEquals("Unable to update application owner to " + newOwner
+                    + " as this user does not belong to carbon.super domain.", e.getMessage());
+        }
+        // The tenant check comes first, so the user store is not consulted.
+        PowerMockito.verifyStatic(APIUtil.class, Mockito.never());
+        APIUtil.isUserExist(newOwner);
+        Mockito.verify(apiMgtDAO, Mockito.never()).updateApplicationOwner(Mockito.anyString(),
+                Mockito.any(Application.class));
+    }
+
+    @Test
+    public void testUpdateApplicationOwnerWhenUserStoreLookupFailsAndValidationEnabled()
+            throws APIManagementException {
+        String newOwner = "existinguser";
+        Application application = prepareApplicationForOwnerChange(newOwner, true, true);
+        PowerMockito.when(APIUtil.isUserExist(newOwner))
+                .thenThrow(new APIManagementException("Error while checking user existence for " + newOwner));
+        APIConsumerImpl apiConsumer = new APIConsumerImplWrapper(apiMgtDAO);
+        try {
+            apiConsumer.updateApplicationOwner(newOwner, "carbon.super", application);
+            Assert.fail("Owner change should fail when the user store lookup fails");
+        } catch (APIManagementException e) {
+            assertEquals("Error while checking user existence for " + newOwner, e.getMessage());
+        }
+        Mockito.verify(apiMgtDAO, Mockito.never()).updateApplicationOwner(Mockito.anyString(),
+                Mockito.any(Application.class));
+    }
+
+    @Test
+    public void testUpdateApplicationOwnerToUserWithSameApplicationNameWhenValidationEnabled()
+            throws APIManagementException {
+        String newOwner = "existinguser";
+        Application application = prepareApplicationForOwnerChange(newOwner, true, true);
+        PowerMockito.when(APIUtil.isApplicationOwnedBySubscriber(newOwner, "TestApp", "carbon.super"))
+                .thenReturn(true);
+        APIConsumerImpl apiConsumer = new APIConsumerImplWrapper(apiMgtDAO);
+        // The existing duplicate application name check still applies to users who pass the new check.
+        try {
+            apiConsumer.updateApplicationOwner(newOwner, "carbon.super", application);
+            Assert.fail("Owner change to a user who owns an application with the same name should fail");
+        } catch (APIManagementException e) {
+            assertEquals("Unable to update application owner to " + newOwner
+                    + " as this user has an application with the same name. Update owner to another user.",
+                    e.getMessage());
+        }
+        Mockito.verify(apiMgtDAO, Mockito.never()).updateApplicationOwner(Mockito.anyString(),
+                Mockito.any(Application.class));
     }
 }

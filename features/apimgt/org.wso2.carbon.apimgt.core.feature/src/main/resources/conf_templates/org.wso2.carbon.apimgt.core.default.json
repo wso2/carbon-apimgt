@@ -220,6 +220,7 @@
   "apim.key_manager.enable_lightweight_apikey_generation": true,
   "apim.devportal.enable_cross_tenant_subscriptions": false,
   "apim.devportal.default_reserved_username": "apim_reserved_user",
+  "apim.devportal.validate_application_owner_in_user_store": false,
   "apim.cache_invalidation.enabled":false,
   "apim.cache_invalidation.domain": "default",
   "apim.cache.invalidation.stream":"cache.invalidation.stream:1.0.0",
