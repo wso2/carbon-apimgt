@@ -690,6 +690,10 @@
         {% if apim.devportal.create_default_application is defined %}
         <CreateDefaultApplication>{{apim.devportal.create_default_application}}</CreateDefaultApplication>
         {% endif %}
+        <!--This parameter specifies whether the owner of an application can only be changed to a user that exists in the user store. By default it is false.-->
+        {% if apim.devportal.validate_application_owner_in_user_store is defined %}
+        <ValidateApplicationOwnerInUserStore>{{apim.devportal.validate_application_owner_in_user_store}}</ValidateApplicationOwnerInUserStore>
+        {% endif %}
         <Mode>{{apim.devportal.mode}}</Mode>
         <URLGenSecret>{{apim.devportal.url_generation_secret}}</URLGenSecret>
     </APIStore>
