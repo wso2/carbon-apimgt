@@ -1,7 +1,7 @@
 /*
- * Copyright (c) 2026, WSO2 LLC. (http://www.wso2.com) All Rights Reserved.
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -11,7 +11,7 @@
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
  * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
- * KIND, either express or implied. See the License for the
+ * KIND, either express or implied.  See the License for the
  * specific language governing permissions and limitations
  * under the License.
  */
@@ -739,6 +739,54 @@ public class AIAPIMediatorTest {
 
         PowerMockito.verifyPrivate(mediator).invoke("suspendTargetEndpoint", Mockito.any(), Mockito.eq("primary"),
                 Mockito.any(), Mockito.any());
+    }
+
+    @Test
+    public void testExtractQueryParamsWithEmptyQueryString() throws Exception {
+
+        Assert.assertEquals(Collections.emptyMap(), extractQueryParams("/chat/completions?"));
+    }
+
+    @Test
+    public void testExtractQueryParamsWithOnlyQuestionMarks() throws Exception {
+
+        Assert.assertEquals(Collections.singletonMap("?", ""), extractQueryParams("/chat/completions??"));
+    }
+
+    @Test
+    public void testExtractQueryParamsSkipsEmptySegments() throws Exception {
+
+        Map<String, String> expected = new HashMap<>();
+        expected.put("a", "1");
+        expected.put("b", "2");
+        Assert.assertEquals(expected, extractQueryParams("/chat/completions?&a=1&&b=2&"));
+    }
+
+    @Test
+    public void testExtractQueryParamsWithParamWithoutValue() throws Exception {
+
+        Map<String, String> expected = new HashMap<>();
+        expected.put("api-version", "2024-02-01");
+        expected.put("flag", "");
+        Assert.assertEquals(expected, extractQueryParams("/chat/completions?api-version=2024-02-01&flag"));
+    }
+
+    @Test
+    public void testExtractQueryParamsKeepsQuestionMarkInValue() throws Exception {
+
+        // The query is everything after the first '?', so a later '?' is part of the value.
+        Assert.assertEquals(Collections.singletonMap("a", "1?b=2"), extractQueryParams("/chat/completions?a=1?b=2"));
+    }
+
+    @Test
+    public void testExtractQueryParamsWithoutQueryString() throws Exception {
+
+        Assert.assertEquals(Collections.emptyMap(), extractQueryParams("/chat/completions"));
+    }
+
+    private Map<String, String> extractQueryParams(String requestPath) throws Exception {
+
+        return Whitebox.invokeMethod(new AIAPIMediator(), "extractQueryParams", requestPath);
     }
 
 }
