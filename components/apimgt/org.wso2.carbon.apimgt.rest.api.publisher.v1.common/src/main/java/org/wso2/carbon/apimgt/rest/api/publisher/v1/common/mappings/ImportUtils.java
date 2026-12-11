@@ -1,12 +1,12 @@
 /*
- *  Copyright (c) 2020, WSO2 Inc. (http://www.wso2.org) All Rights Reserved.
+ * Copyright (c) 2020-2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- *  WSO2 Inc. licenses this file to you under the Apache License,
- *  Version 2.0 (the "License"); you may not use this file except
- *  in compliance with the License.
- *  You may obtain a copy of the License at
+ * Choreo Labs licenses this file to you under the Apache License,
+ * Version 2.0 (the "License"); you may not use this file except
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
- *    http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
@@ -422,6 +422,10 @@ public class ImportUtils {
                     }
                 }
 
+                // Reject a context that belongs to another API before anything of the existing API is dropped
+                PublisherCommonUtils.resolveContextForUpdate(targetApi, importedApiDTO, apiProvider, true,
+                        organization);
+
                 // Drop any API Endpoints (if exists)
                 dropAPIEndpoints(targetApi, apiProvider);
                 targetApi.setOrganization(organization);
@@ -460,7 +464,7 @@ public class ImportUtils {
                 }
                 importedApi = PublisherCommonUtils.updateApiAndDefinition(targetApi, importedApiDTO,
                         RestApiCommonUtil.getLoggedInUserProvider(), tokenScopes,
-                        validationResponse, false);
+                        validationResponse, false, true);
             } else {
                 if (targetApi == null && Boolean.TRUE.equals(overwrite)) {
                     log.info("Cannot find : " + importedApiDTO.getName() + "-" + importedApiDTO.getVersion()
@@ -490,7 +494,7 @@ public class ImportUtils {
                     importedApi = PublisherCommonUtils
                             .addAPIWithGeneratedSwaggerDefinition(new APIDTOTypeWrapper(importedApiDTO),
                                     ImportExportConstants.OAS_VERSION_3, importedApiDTO.getProvider(), organization,
-                                    null);
+                                    null, true);
                     // Add/update swagger content except for streaming APIs and GraphQL APIs
                     if (!PublisherCommonUtils.isStreamingAPI(importedApiDTO)
                             && !APIConstants.APITransportType.GRAPHQL.toString().equalsIgnoreCase(apiType)) {
