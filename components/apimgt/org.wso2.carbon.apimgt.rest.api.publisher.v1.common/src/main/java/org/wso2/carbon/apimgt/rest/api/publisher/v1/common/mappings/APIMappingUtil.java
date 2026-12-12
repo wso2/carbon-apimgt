@@ -2361,15 +2361,20 @@ public class APIMappingUtil {
                                 .get(APIConstants.OAuthConstants.ENDPOINT_SECURITY_TYPE);
                         if (productionEndpointSecurity
                                 .get(APIConstants.OAuthConstants.OAUTH_CUSTOM_PARAMETERS) != null) {
-                            String customParametersString = (String) productionEndpointSecurity
+                            Object customParametersObject = productionEndpointSecurity
                                     .get(APIConstants.OAuthConstants.OAUTH_CUSTOM_PARAMETERS);
-                            JSONObject customParameters = (JSONObject) parser.parse(customParametersString);
+                            JSONObject customParameters;
+                            if (customParametersObject instanceof JSONObject) {
+                                customParameters = (JSONObject) customParametersObject;
+                            } else {
+                                customParameters = (JSONObject) parser.parse(customParametersObject.toString());
+                            }
                             decryptCustomOauthParameters(customParameters, cryptoUtil);
                             productionEndpointSecurity.put(
                                     APIConstants.OAuthConstants.OAUTH_CUSTOM_PARAMETERS, customParameters);
                         }
 
-                        if (APIConstants.OAuthConstants.OAUTH.equals(productionEndpointType)) {
+                        if (APIConstants.ENDPOINT_SECURITY_TYPE_OAUTH.equalsIgnoreCase(productionEndpointType)) {
                             String clientSecret = (String) productionEndpointSecurity
                                     .get(APIConstants.OAuthConstants.OAUTH_CLIENT_SECRET);
                             if (StringUtils.isNotEmpty(clientSecret)) {
@@ -2397,14 +2402,19 @@ public class APIMappingUtil {
                                 .get(APIConstants.OAuthConstants.ENDPOINT_SECURITY_TYPE);
                         if (sandboxEndpointSecurity
                                 .get(APIConstants.OAuthConstants.OAUTH_CUSTOM_PARAMETERS) != null) {
-                            String customParametersString = (String) sandboxEndpointSecurity
+                            Object customParametersObject = sandboxEndpointSecurity
                                     .get(APIConstants.OAuthConstants.OAUTH_CUSTOM_PARAMETERS);
-                            JSONObject customParameters = (JSONObject) parser.parse(customParametersString);
+                            JSONObject customParameters;
+                            if (customParametersObject instanceof JSONObject) {
+                                customParameters = (JSONObject) customParametersObject;
+                            } else {
+                                customParameters = (JSONObject) parser.parse(customParametersObject.toString());
+                            }
                             decryptCustomOauthParameters(customParameters, cryptoUtil);
                             sandboxEndpointSecurity.put(
                                     APIConstants.OAuthConstants.OAUTH_CUSTOM_PARAMETERS, customParameters);
                         }
-                        if (APIConstants.OAuthConstants.OAUTH.equals(sandboxEndpointType)) {
+                        if (APIConstants.ENDPOINT_SECURITY_TYPE_OAUTH.equalsIgnoreCase(sandboxEndpointType)) {
                             String clientSecret = (String) sandboxEndpointSecurity
                                     .get(APIConstants.OAuthConstants.OAUTH_CLIENT_SECRET);
                             if (StringUtils.isNotEmpty(clientSecret)) {
