@@ -1,11 +1,21 @@
 codecov:
   require_ci_to_pass: no
   max_report_age: off
+  notify:
+    after_n_builds: 3
 
 coverage:
   precision: 2
   round: down
   range: "40...100"
-  
+  status:
+    project:
+      default:
+        target: auto
+        threshold: 0.05%
+    patch:
+      default:
+        target: auto
+
 comment:
     after_n_builds: 3
