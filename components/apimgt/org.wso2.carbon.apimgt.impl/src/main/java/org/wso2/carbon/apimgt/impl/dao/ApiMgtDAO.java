@@ -27829,6 +27829,8 @@ public class ApiMgtDAO {
                 ps.setString(2, subjectId);
                 ps.setString(3, subjectIdType);
                 ps.setString(4, organization);
+                ps.setTimestamp(5, new Timestamp(revocationTime),
+                        Calendar.getInstance(TimeZone.getTimeZone("UTC")));
                 int rowsAffected = ps.executeUpdate();
                 if (rowsAffected == 0) {
                     if (log.isDebugEnabled()) {
@@ -27839,13 +27841,20 @@ public class ApiMgtDAO {
                     try (PreparedStatement ps1 = conn.prepareStatement(insertQuery)) {
                         ps1.setString(1, subjectId);
                         ps1.setString(2, subjectIdType);
-                        ps1.setTimestamp(3, new Timestamp(revocationTime));
+                        ps1.setTimestamp(3, new Timestamp(revocationTime),
+                                Calendar.getInstance(TimeZone.getTimeZone("UTC")));
                         ps1.setString(4, organization);
                         ps1.execute();
                         conn.commit();
-                    } catch (SQLIntegrityConstraintViolationException e) {
+                    } catch (SQLException e) {
+                        if (!isRevokedEventDuplicateKey(e)) {
+                            throw e;
+                        }
                         log.warn("User event token revocation rule already persisted");
                         conn.rollback();
+                        // The rule exists: only move its time forward, never back.
+                        ps.executeUpdate();
+                        conn.commit();
                     }
                 } else {
                     if (log.isDebugEnabled()) {
@@ -27881,6 +27890,8 @@ public class ApiMgtDAO {
                         Calendar.getInstance(TimeZone.getTimeZone("UTC")));
                 ps.setString(2, consumerKey);
                 ps.setString(3, organization);
+                ps.setTimestamp(4, new Timestamp(revocationTime),
+                        Calendar.getInstance(TimeZone.getTimeZone("UTC")));
                 int rowsAffected = ps.executeUpdate();
                 if (rowsAffected == 0) {
                     if (log.isDebugEnabled()) {
@@ -27894,9 +27905,16 @@ public class ApiMgtDAO {
                                 Calendar.getInstance(TimeZone.getTimeZone("UTC")));
                         ps1.setString(3, organization);
                         ps1.execute();
-                    } catch (SQLIntegrityConstraintViolationException e) {
+                        conn.commit();
+                    } catch (SQLException e) {
+                        if (!isRevokedEventDuplicateKey(e)) {
+                            throw e;
+                        }
                         log.warn("Consumer key event token revocation rule already persisted");
                         conn.rollback();
+                        // The rule exists: only move its time forward, never back.
+                        ps.executeUpdate();
+                        conn.commit();
                     }
                 } else {
                     if (log.isDebugEnabled()) {
@@ -27913,6 +27931,12 @@ public class ApiMgtDAO {
             handleException("Error while inserting consumer key event token revocation rule to AM db."
                     + e.getMessage(), e);
         }
+    }
+
+    private boolean isRevokedEventDuplicateKey(SQLException e) {
+
+        return e instanceof SQLIntegrityConstraintViolationException
+                || (e.getSQLState() != null && e.getSQLState().startsWith("23"));
     }
 
     /**

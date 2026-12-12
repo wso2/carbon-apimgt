@@ -3816,13 +3816,14 @@ public class SQLConstants {
                 + "(CONSUMER_KEY, TIME_REVOKED, ORGANIZATION) VALUES (?, ?, ?)";
 
         public static final String UPDATE_APP_REVOKED_EVENT = "UPDATE AM_APP_REVOKED_EVENT SET TIME_REVOKED = ? "
-                + "WHERE CONSUMER_KEY = ? AND ORGANIZATION = ?";
+                + "WHERE CONSUMER_KEY = ? AND ORGANIZATION = ? AND TIME_REVOKED < ?";
 
         public static final String INSERT_SUBJECT_ENTITY_REVOKED_EVENT = "INSERT INTO AM_SUBJECT_ENTITY_REVOKED_EVENT "
                 + "(ENTITY_ID, ENTITY_TYPE, TIME_REVOKED, ORGANIZATION) VALUES (?, ?, ?, ?)";
 
         public static final String UPDATE_SUBJECT_ENTITY_REVOKED_EVENT = "UPDATE AM_SUBJECT_ENTITY_REVOKED_EVENT "
-                + "SET TIME_REVOKED = ? WHERE ENTITY_ID = ? AND ENTITY_TYPE = ? AND ORGANIZATION = ?";
+                + "SET TIME_REVOKED = ? WHERE ENTITY_ID = ? AND ENTITY_TYPE = ? AND ORGANIZATION = ? "
+                + "AND TIME_REVOKED < ?";
 
         public static final String CHECK_REVOKED_TOKEN_EXIST = "SELECT 1 FROM AM_REVOKED_JWT WHERE UUID = ?";
 
