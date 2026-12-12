@@ -49,6 +49,11 @@ public class WebhooksDataHolder {
         subscriptionStore.remove(tenantDomain);
     }
 
+    public void refreshTenantSubscriptionStores() {
+
+        subscriptionStore.values().forEach(SubscriptionDataStore::refreshStore);
+    }
+
     public SubscriptionDataStore getTenantSubscriptionStore(String tenantDomain) {
 
         return subscriptionStore.get(tenantDomain);

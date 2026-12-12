@@ -18,6 +18,7 @@
 package org.wso2.carbon.apimgt.gateway.webhooks;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonParseException;
 import org.apache.commons.codec.binary.Base64;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
@@ -37,12 +38,13 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 
 /*
 This class holds the subscribers map of the tenant
@@ -52,9 +54,11 @@ public class SubscriptionDataStore {
     private String tenantDomain = MultitenantConstants.SUPER_TENANT_DOMAIN_NAME;
     public static final int retrievalRetries = 15;
     private static final Log log = LogFactory.getLog(SubscriptionDataStore.class);
-    private Map<String, Map<String, WebhooksDTO>> subscribersMap;
-    private Map<String, Boolean> throttlingStatusMap;
-    ExecutorService executor = Executors.newSingleThreadExecutor();
+    private volatile Map<String, Map<String, WebhooksDTO>> subscribersMap;
+    private volatile Map<String, Boolean> throttlingStatusMap;
+    private List<Runnable> pendingUpdates;
+    private ScheduledFuture<?> retryTask;
+    ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor();
 
     public SubscriptionDataStore(String tenantDomain) {
 
@@ -84,20 +88,73 @@ public class SubscriptionDataStore {
     }
 
     /**
+     * This method is used to reload the subscriptions from the event hub and replace the in memory maps.
+     */
+    public void refreshStore() {
+        executor.submit(this::reloadStore);
+    }
+
+    private void reloadStore() {
+        if (retryTask != null) {
+            retryTask.cancel(false);
+            retryTask = null;
+        }
+        // Updates received while the snapshot is fetched are recorded and replayed onto the new map.
+        synchronized (this) {
+            pendingUpdates = new ArrayList<>();
+        }
+        List<WebhooksDTO> subscriptions = null;
+        String responseString = invokeService();
+        if (responseString != null && !responseString.isEmpty()) {
+            try {
+                WebhooksListDTO webhooksListDTO = new Gson().fromJson(responseString, WebhooksListDTO.class);
+                if (webhooksListDTO != null) {
+                    subscriptions = webhooksListDTO.getList() != null ? webhooksListDTO.getList() :
+                            new ArrayList<>();
+                }
+            } catch (JsonParseException e) {
+                log.error("Error while parsing webhooks subscription data for tenant: " + tenantDomain, e);
+            }
+        }
+        if (subscriptions == null) {
+            synchronized (this) {
+                pendingUpdates = null;
+            }
+            log.warn("Webhooks subscriptions were not refreshed for tenant: " + tenantDomain + ". Retrying after "
+                    + retrievalRetries + " seconds...");
+            retryTask = executor.schedule(this::reloadStore, retrievalRetries, TimeUnit.SECONDS);
+            return;
+        }
+        synchronized (this) {
+            Map<String, Map<String, WebhooksDTO>> newSubscribersMap = new ConcurrentHashMap<>();
+            Map<String, Boolean> newThrottlingStatusMap = new ConcurrentHashMap<>(throttlingStatusMap);
+            for (WebhooksDTO subscriber : subscriptions) {
+                String subscriptionKey = subscriber.getApiUUID() + "_" + subscriber.getTopicName();
+                String throttleKey = subscriber.getAppID() + "_" + subscriber.getApiUUID();
+                newSubscribersMap.computeIfAbsent(subscriptionKey, k -> new ConcurrentHashMap<>())
+                        .put(subscriber.getCallbackURL(), subscriber);
+                newThrottlingStatusMap.putIfAbsent(throttleKey, false);
+            }
+            List<Runnable> updates = pendingUpdates;
+            pendingUpdates = null;
+            this.subscribersMap = newSubscribersMap;
+            this.throttlingStatusMap = newThrottlingStatusMap;
+            updates.forEach(Runnable::run);
+        }
+    }
+
+    /**
      * This method is used to add subscriber to the in memeory map.
      *
      * @param key               the subscription key (api key + topic name).
      * @param subscriber        the subscriber.
      */
-    public void addSubscriber(String key, WebhooksDTO subscriber) {
-        Map<String, WebhooksDTO> subscribersOfAPIMap = subscribersMap.get(key);
-        if (subscribersOfAPIMap != null) {
-            subscribersOfAPIMap.put(subscriber.getCallbackURL(), subscriber);
-            subscribersMap.replace(key, subscribersOfAPIMap);
-        } else {
-            subscribersOfAPIMap = new HashMap<>();
-            subscribersOfAPIMap.put(subscriber.getCallbackURL(), subscriber);
-            subscribersMap.put(key, subscribersOfAPIMap);
+    public synchronized void addSubscriber(String key, WebhooksDTO subscriber) {
+        Runnable update = () -> subscribersMap.computeIfAbsent(key, k -> new ConcurrentHashMap<>())
+                .put(subscriber.getCallbackURL(), subscriber);
+        update.run();
+        if (pendingUpdates != null) {
+            pendingUpdates.add(update);
         }
     }
 
@@ -107,7 +164,7 @@ public class SubscriptionDataStore {
      * @param key           the throttling key (appID + apiUUID).
      * @param status        the subscriber.
      */
-    public void updateThrottleStatus(String key, boolean status) {
+    public synchronized void updateThrottleStatus(String key, boolean status) {
         throttlingStatusMap.replace(key, status);
     }
 
@@ -118,10 +175,8 @@ public class SubscriptionDataStore {
      * @return  status
      */
     public boolean getThrottleStatus(String key) {
-        if (throttlingStatusMap.containsKey(key)) {
-            return throttlingStatusMap.get(key);
-        }
-        return false;
+        Boolean status = throttlingStatusMap.get(key);
+        return status != null && status;
     }
 
     /**
@@ -130,12 +185,17 @@ public class SubscriptionDataStore {
      * @param key               the subscription key (api key + topic name).
      * @param subscriber        the subscriber.
      */
-    public void removeSubscriber(String key, WebhooksDTO subscriber) {
-        Map<String, WebhooksDTO> existingSubscribers = subscribersMap.get(key);
-        if (existingSubscribers != null) {
-            existingSubscribers.values().removeIf(existingSubscriber -> existingSubscriber.getCallbackURL().equals(
-                    subscriber.getCallbackURL()));
-            subscribersMap.replace(key, existingSubscribers);
+    public synchronized void removeSubscriber(String key, WebhooksDTO subscriber) {
+        Runnable update = () -> {
+            Map<String, WebhooksDTO> existingSubscribers = subscribersMap.get(key);
+            if (existingSubscribers != null) {
+                existingSubscribers.values().removeIf(existingSubscriber -> existingSubscriber.getCallbackURL()
+                        .equals(subscriber.getCallbackURL()));
+            }
+        };
+        update.run();
+        if (pendingUpdates != null) {
+            pendingUpdates.add(update);
         }
     }
 
@@ -205,13 +265,11 @@ public class SubscriptionDataStore {
      * @return the subscription list.
      */
     public List<WebhooksDTO> getSubscribers(String api) {
-        Map<String, WebhooksDTO> subscribers = subscribersMap.get(api);
-        if (subscribers != null) {
-            Map<String, WebhooksDTO> existingSubscribers = subscribersMap.get(api);
+        Map<String, WebhooksDTO> existingSubscribers = subscribersMap.get(api);
+        if (existingSubscribers != null) {
             long now = Instant.now().toEpochMilli();
             existingSubscribers.values().removeIf(existingSubscriber -> existingSubscriber.getExpiryTime() != 0 &&
                     existingSubscriber.getExpiryTime() < now);
-            subscribersMap.replace(api, existingSubscribers);
             return new ArrayList<WebhooksDTO>(existingSubscribers.values());
         }
         return null;
