@@ -18407,8 +18407,16 @@ public class ApiMgtDAO {
         try (Connection conn = APIMgtDBUtil.getConnection()) {
             conn.setAutoCommit(false);
             try (PreparedStatement ps = conn.prepareStatement(addJwtSignature)) {
+                Set<String> batchedEventIds = new HashSet<>();
+                boolean hasNewEntries = false;
                 for (Object[] revokedJWT : revokedJWTList) {
                     String eventId = (String) revokedJWT[0];
+                    // Skip entries already persisted (e.g. a retried batch) so the batch stays idempotent
+                    if (!batchedEventIds.add(eventId) || isRevokedJWTSignatureExist(conn, eventId)) {
+                        log.warn("Revoked Token already persisted for event: " + eventId);
+                        continue;
+                    }
+                    hasNewEntries = true;
                     String jwtSignature = (String) revokedJWT[1];
                     String type = (String) revokedJWT[2];
                     Long expiryTime = (Long) revokedJWT[3];
@@ -18425,7 +18433,9 @@ public class ApiMgtDAO {
                     ps.setString(5, type);
                     ps.addBatch();
                 }
-                ps.executeBatch();
+                if (hasNewEntries) {
+                    ps.executeBatch();
+                }
                 conn.commit();
             } catch (SQLIntegrityConstraintViolationException e) {
                 conn.rollback();
