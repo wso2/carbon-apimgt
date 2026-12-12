@@ -1,17 +1,19 @@
 /*
- * Copyright (c) 2021, WSO2 Inc. (http://www.wso2.org) All Rights Reserved.
+ * Copyright (c) (2021-2026), Choreo Labs LLC. (https://choreolabs.com).
  *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
+ * Choreo Labs licenses this file to you under the Apache License,
+ * Version 2.0 (the "License"); you may not use this file except
+ * in compliance with the License.
  * You may obtain a copy of the License at
  *
  * http://www.apache.org/licenses/LICENSE-2.0
  *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
  */
 
 package org.wso2.carbon.apimgt.gateway.handlers.security.model;
@@ -58,6 +60,7 @@ public class OpenAPIRequest implements Request {
     private Multimap<String, String> headers = ArrayListMultimap.create();
     private Map<String, Collection<String>> queryParams;
     private Optional<String> requestBody;
+    private boolean invalidQueryString;
     /**
      * Build OAI Request from Message Context.
      *
@@ -118,7 +121,21 @@ public class OpenAPIRequest implements Request {
                     messageContext.getProperty(APIMgtGatewayConstants.API_ELECTED_RESOURCE));
         } catch (UnsupportedEncodingException e) {
             logger.error("Failed to decode query string");
+        } catch (IllegalArgumentException e) {
+            // The exception message is not logged as it contains the raw query value, which may hold credentials
+            logger.debug("Query string has an invalid percent-encoding");
+            invalidQueryString = true;
         }
+    }
+
+    /**
+     * Whether the query string of the request could not be decoded.
+     *
+     * @return true if the query string has an invalid percent-encoding.
+     */
+    public boolean hasInvalidQueryString() {
+
+        return invalidQueryString;
     }
 
     @Nonnull

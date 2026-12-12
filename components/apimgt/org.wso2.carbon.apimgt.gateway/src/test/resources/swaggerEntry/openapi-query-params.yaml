@@ -1,0 +1,31 @@
+openapi: 3.0.3
+info:
+  title: QueryParamsAPI
+  description: Query parameter validation API
+  version: 1.0.0
+paths:
+  /menu:
+    get:
+      responses:
+        '200':
+          description: OK
+  /search:
+    get:
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: flag
+          in: query
+          allowEmptyValue: true
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: OK

@@ -1,16 +1,19 @@
 /*
- * Copyright (c) 2025 WSO2 LLC. (http://www.wso2.org) All Rights Reserved.
+ * Copyright (c) 2025-2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
- * in compliance with the License. You may obtain a copy of the License at
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
- *   http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
- * software distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and limitations under the License.
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
  */
 
 package org.wso2.carbon.apimgt.gateway.mediators;
@@ -1493,15 +1496,16 @@ public class AIAPIMediator extends AbstractMediator implements ManagedLifecycle 
     private Map<String, String> extractQueryParams(String requestPath) {
 
         Map<String, String> queryParams = new HashMap<>();
-        if (requestPath.contains("?")) {
-            String[] pairs = requestPath.split("\\?")[1].split("&");
+        int queryIndex = requestPath.indexOf('?');
+        if (queryIndex != -1) {
+            // The query is everything after the first '?' (RFC 3986), which may be empty
+            String[] pairs = requestPath.substring(queryIndex + 1).split("&");
             for (String pair : pairs) {
-                String[] keyValue = pair.split("=", 2);
-                if (keyValue.length == 2) {
-                    queryParams.put(keyValue[0], keyValue[1]);
-                } else if (keyValue.length == 1) {
-                    queryParams.put(keyValue[0], "");
+                if (pair.isEmpty()) {
+                    continue;
                 }
+                String[] keyValue = pair.split("=", 2);
+                queryParams.put(keyValue[0], keyValue.length == 2 ? keyValue[1] : "");
             }
         }
         return queryParams;

@@ -1,17 +1,19 @@
 /*
- * Copyright (c) 2019, WSO2 Inc. (http://www.wso2.org) All Rights Reserved.
+ * Copyright (c) (2019-2026), Choreo Labs LLC. (https://choreolabs.com).
  *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
+ * Choreo Labs licenses this file to you under the Apache License,
+ * Version 2.0 (the "License"); you may not use this file except
+ * in compliance with the License.
  * You may obtain a copy of the License at
  *
  * http://www.apache.org/licenses/LICENSE-2.0
  *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
  */
 
 package org.wso2.carbon.apimgt.gateway.handlers.security;
@@ -73,6 +75,12 @@ public class SchemaValidator extends AbstractHandler {
         if (openAPI != null) {
             OpenApiInteractionValidator validator = getOpenAPIValidator(openAPI);
             OpenAPIRequest request = new OpenAPIRequest(messageContext);
+            if (request.hasInvalidQueryString()) {
+                String errMessage = "Schema validation failed in the Request: Invalid query string";
+                logger.error(errMessage);
+                GatewayUtils.handleThreat(messageContext, HTTP_SC_CODE, errMessage);
+                return true;
+            }
 
             ValidationReport validationReport = validator.validateRequest(request);
             messageContext.setProperty(APIMgtGatewayConstants.SCHEMA_VALIDATION_REPORT, validationReport);
