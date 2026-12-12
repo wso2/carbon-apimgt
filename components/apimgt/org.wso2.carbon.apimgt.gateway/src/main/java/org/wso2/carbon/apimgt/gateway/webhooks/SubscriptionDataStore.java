@@ -76,15 +76,8 @@ public class SubscriptionDataStore {
     private void initializeStore() {
         this.subscribersMap = new ConcurrentHashMap<>();
         this.throttlingStatusMap = new ConcurrentHashMap<>();
-        executor.submit(() -> {
-            List<WebhooksDTO> subscriptions = loadSubscriptions();
-            for (WebhooksDTO subscriber: subscriptions) {
-                String subscriptionKey = subscriber.getApiUUID() + "_" + subscriber.getTopicName();
-                String throttleKey = subscriber.getAppID() + "_" + subscriber.getApiUUID();
-                addSubscriber(subscriptionKey, subscriber);
-                throttlingStatusMap.put(throttleKey, false);
-            }
-        });
+        // reloadStore reschedules itself until the subscriptions are retrieved successfully
+        executor.submit(this::reloadStore);
     }
 
     /**
@@ -165,7 +158,7 @@ public class SubscriptionDataStore {
      * @param status        the subscriber.
      */
     public synchronized void updateThrottleStatus(String key, boolean status) {
-        throttlingStatusMap.replace(key, status);
+        throttlingStatusMap.put(key, status);
     }
 
     /**
@@ -242,20 +235,6 @@ public class SubscriptionDataStore {
             log.error("Exception when retrieving webhooks subscription data from remote endpoint ", e);
             return null;
         }
-    }
-
-    /**
-     * This method is used to load subscription list.
-     *
-     * @return the subscription list.
-     */
-    private List<WebhooksDTO> loadSubscriptions() {
-        String responseString = invokeService();
-        List<WebhooksDTO> subscriptions = new ArrayList<>();
-        if (responseString != null && !responseString.isEmpty()) {
-            subscriptions = new Gson().fromJson(responseString, WebhooksListDTO.class).getList();
-        }
-        return subscriptions;
     }
 
     /**
