@@ -29,6 +29,7 @@ import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.powermock.api.mockito.PowerMockito;
@@ -65,6 +66,7 @@ import org.wso2.carbon.user.core.tenant.TenantManager;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -462,6 +464,39 @@ public class APIUtilTierTest {
         }
     }
 
+    @Test
+    public void testDefaultWebhookSubscriptionPolicyDescriptionsMatchSubscriberCount() throws Exception {
+        ApiMgtDAOMockCreator daoMockHolder = new ApiMgtDAOMockCreator(1);
+        ApiMgtDAO apiMgtDAO = daoMockHolder.getMock();
+        Set<String> webhookPolicies = new HashSet<>(Arrays.asList(APIConstants.DEFAULT_SUB_POLICY_ASYNC_WH_GOLD,
+                APIConstants.DEFAULT_SUB_POLICY_ASYNC_WH_SILVER, APIConstants.DEFAULT_SUB_POLICY_ASYNC_WH_BRONZE,
+                APIConstants.DEFAULT_SUB_POLICY_ASYNC_WH_UNLIMITED));
+        for (String policy : webhookPolicies) {
+            Mockito.when(apiMgtDAO.isPolicyExist(eq(PolicyConstants.POLICY_LEVEL_SUB), eq(1), eq(policy)))
+                    .thenReturn(false);
+        }
+
+        mockPolicyRetrieval(apiMgtDAO);
+        APIUtil.addDefaultTenantAsyncThrottlePolicies("carbon.super", 1);
+
+        ArgumentCaptor<SubscriptionPolicy> captor = ArgumentCaptor.forClass(SubscriptionPolicy.class);
+        Mockito.verify(apiMgtDAO, Mockito.atLeastOnce()).addSubscriptionPolicy(captor.capture());
+
+        int checked = 0;
+        for (SubscriptionPolicy policy : captor.getAllValues()) {
+            if (!webhookPolicies.contains(policy.getPolicyName())) {
+                continue;
+            }
+            checked++;
+            String expected = policy.getSubscriberCount() == Integer.MAX_VALUE ? "unlimited active subscriptions"
+                    : policy.getSubscriberCount() + " active subscriptions";
+            Assert.assertTrue("Description of " + policy.getPolicyName() + " is '" + policy.getDescription()
+                            + "' but the policy allows " + policy.getSubscriberCount() + " subscriptions",
+                    policy.getDescription().endsWith(expected));
+        }
+        Assert.assertEquals("All default webhook subscription policies should be checked",
+                webhookPolicies.size(), checked);
+    }
 
     @Test
     public void testAddDefaultSuperTenantAdvancedThrottlePoliciesSubLevelAlreadyAdded() throws Exception {
