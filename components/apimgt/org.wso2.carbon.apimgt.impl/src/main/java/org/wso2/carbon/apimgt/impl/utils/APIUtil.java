@@ -1,12 +1,12 @@
 /*
- *  Copyright (c) 2021, WSO2 Inc. (http://www.wso2.org) All Rights Reserved.
+ * Copyright (c) 2021-2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- *  WSO2 Inc. licenses this file to you under the Apache License,
- *  Version 2.0 (the "License"); you may not use this file except
- *  in compliance with the License.
- *  You may obtain a copy of the License at
+ * Choreo Labs licenses this file to you under the Apache License,
+ * Version 2.0 (the "License"); you may not use this file except
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
- *    http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
@@ -10869,6 +10869,22 @@ public final class APIUtil {
             return Boolean.parseBoolean(createDefaultApp);
         }
         return true;
+    }
+
+    /**
+     * Checks whether the new owner of an application must exist in the user store.
+     *
+     * @return true if APIStore.ValidateApplicationOwnerInUserStore is set to true, false otherwise
+     */
+    public static boolean isApplicationOwnerUserStoreValidationEnabled() {
+        APIManagerConfiguration apiManagerConfiguration =
+                ServiceReferenceHolder.getInstance().getAPIManagerConfigurationService().getAPIManagerConfiguration();
+        String validateApplicationOwner = apiManagerConfiguration
+                .getFirstProperty(APIConstants.API_STORE_VALIDATE_APPLICATION_OWNER_IN_USER_STORE);
+        if (StringUtils.isNotEmpty(validateApplicationOwner)) {
+            return Boolean.parseBoolean(validateApplicationOwner.trim());
+        }
+        return false;
     }
 
     /**
