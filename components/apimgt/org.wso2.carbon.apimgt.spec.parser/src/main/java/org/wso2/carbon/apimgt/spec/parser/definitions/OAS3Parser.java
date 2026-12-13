@@ -2604,13 +2604,22 @@ public class OAS3Parser extends APIDefinition {
         //Check X-Scopes-Display-Names
         Object noneDefaultDisplayNames = noneDefaultTypeFlow.getExtensions() != null ?
                 noneDefaultTypeFlow.getExtensions().get(APISpecParserConstants.SWAGGER_X_SCOPES_DISPLAY_NAMES) : null;
-        if (noneDefaultDisplayNames instanceof Map) {
-            Object existingDisplayNames =
-                    defaultTypeExtension.get(APISpecParserConstants.SWAGGER_X_SCOPES_DISPLAY_NAMES);
+        Object existingDisplayNames = defaultTypeExtension.get(APISpecParserConstants.SWAGGER_X_SCOPES_DISPLAY_NAMES);
+        if (noneDefaultDisplayNames instanceof Map || existingDisplayNames instanceof Map) {
             Map<String, String> defaultDisplayNames = existingDisplayNames instanceof Map ?
                     new LinkedHashMap<>((Map<String, String>) existingDisplayNames) : new LinkedHashMap<>();
-            defaultDisplayNames.putAll((Map<String, String>) noneDefaultDisplayNames);
-            defaultTypeExtension.put(APISpecParserConstants.SWAGGER_X_SCOPES_DISPLAY_NAMES, defaultDisplayNames);
+            if (noneDefaultFlowScopes != null) {
+                //The scopes of this flow replace the same scopes added before, so their old names are dropped
+                defaultDisplayNames.keySet().removeAll(noneDefaultFlowScopes.keySet());
+            }
+            if (noneDefaultDisplayNames instanceof Map) {
+                defaultDisplayNames.putAll((Map<String, String>) noneDefaultDisplayNames);
+            }
+            if (defaultDisplayNames.isEmpty()) {
+                defaultTypeExtension.remove(APISpecParserConstants.SWAGGER_X_SCOPES_DISPLAY_NAMES);
+            } else {
+                defaultTypeExtension.put(APISpecParserConstants.SWAGGER_X_SCOPES_DISPLAY_NAMES, defaultDisplayNames);
+            }
         }
         defaultTypeFlow.setExtensions(defaultTypeExtension);
         return defaultTypeFlow;

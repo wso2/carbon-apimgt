@@ -659,6 +659,39 @@ public class OAS3ParserTest extends OASTestBase {
     }
 
     @Test
+    public void testDisplayNameOfEarlierFlowIsDroppedWhenLaterFlowDeclaresSameScope() throws Exception {
+        // The same scope in two flows of one scheme: the flow processed last replaces the scope, so a name that
+        // only the earlier flow has must not stay. Scopes the later flow does not declare keep their names.
+        String laterFlowWithoutNames = "\"x-scopes-bindings\":{\"pizza_read\":\"admin\"}";
+        String laterFlowWithEmptyNames = "\"x-scopes-bindings\":{\"pizza_read\":\"admin\"},"
+                + "\"x-scopes-display-names\":{}";
+        for (String laterFlowExtensions : new String[]{laterFlowWithoutNames, laterFlowWithEmptyNames}) {
+            String definition = "{\"openapi\":\"3.0.1\",\"info\":{\"title\":\"t\",\"version\":\"1\"},"
+                    + "\"paths\":{\"/a\":{\"get\":{\"security\":[{\"custom\":[\"pizza_read\"]}],"
+                    + "\"responses\":{\"200\":{\"description\":\"ok\"}}}}},"
+                    + "\"components\":{\"securitySchemes\":{\"custom\":{\"type\":\"oauth2\",\"flows\":{"
+                    + "\"implicit\":{\"authorizationUrl\":\"https://t.com/auth\","
+                    + "\"scopes\":{\"pizza_read\":\"read pizzas\",\"pizza_write\":\"write pizzas\"},"
+                    + "\"x-scopes-bindings\":{\"pizza_read\":\"admin\",\"pizza_write\":\"admin\"},"
+                    + "\"x-scopes-display-names\":{\"pizza_read\":\"Pizza Reader\",\"pizza_write\":\"Pizza Writer\"}},"
+                    + "\"password\":{\"tokenUrl\":\"https://t.com/token\","
+                    + "\"scopes\":{\"pizza_read\":\"read pizzas\"}," + laterFlowExtensions + "}}}}}}";
+
+            String processed = oas3Parser.processOtherSchemeScopes(definition);
+
+            Set<Scope> scopes = oas3Parser.getScopes(processed);
+            Assert.assertEquals(2, scopes.size());
+            for (Scope scope : scopes) {
+                if ("pizza_read".equals(scope.getKey())) {
+                    Assert.assertEquals("pizza_read", scope.getName());
+                } else {
+                    Assert.assertEquals("Pizza Writer", scope.getName());
+                }
+            }
+        }
+    }
+
+    @Test
     public void testScopeNameIsKeyWhenDefinitionHasNoDisplayNames() throws Exception {
         // Definitions saved by older versions have no x-scopes-display-names, so the key is used as before.
         String relativePath = "definitions" + File.separator + "oas3" + File.separator + "oas3_scopes.json";
