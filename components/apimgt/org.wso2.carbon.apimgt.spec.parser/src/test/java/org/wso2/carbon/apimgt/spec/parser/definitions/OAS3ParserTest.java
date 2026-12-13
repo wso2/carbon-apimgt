@@ -23,6 +23,7 @@ import org.wso2.carbon.apimgt.api.model.APIIdentifier;
 import org.wso2.carbon.apimgt.api.model.APIResourceMediationPolicy;
 import org.wso2.carbon.apimgt.api.model.OASParserOptions;
 import org.wso2.carbon.apimgt.api.model.Scope;
+import org.wso2.carbon.apimgt.api.model.SwaggerData;
 import org.wso2.carbon.apimgt.api.model.URITemplate;
 
 import java.io.File;
@@ -553,6 +554,94 @@ public class OAS3ParserTest extends OASTestBase {
         apiScopes.add(globalScope);
         apiScopes.add(petLocalScope);
         return apiScopes;
+    }
+
+    private Scope createScope(String key, String displayName, String roles, String description) {
+        Scope scope = new Scope();
+        scope.setKey(key);
+        scope.setName(displayName);
+        scope.setRoles(roles);
+        scope.setDescription(description);
+        return scope;
+    }
+
+    private Map<String, String> getScopeDisplayNames(String definition) throws Exception {
+        Set<Scope> scopes = oas3Parser.getScopes(definition);
+        Map<String, String> displayNames = new HashMap<>();
+        for (Scope scope : scopes) {
+            displayNames.put(scope.getKey(), scope.getName());
+        }
+        return displayNames;
+    }
+
+    @Test
+    public void testScopeDisplayNameIsKeptInDefinition() throws Exception {
+        API api = new API(new APIIdentifier("admin", "PizzaShackAPI", "1.0.0"));
+        api.setScopes(new LinkedHashSet<>(Arrays.asList(
+                createScope("pizza_read", "Pizza Read Access", "admin", "read pizzas"),
+                createScope("pizza_write", "pizza_write", "admin", "write pizzas"))));
+        api.setUriTemplates(new HashSet<>());
+
+        String definition = oas3Parser.generateAPIDefinition(new SwaggerData(api));
+
+        // The display name is saved only for the scope that has one different from its key.
+        OpenAPI openAPI = new OpenAPIV3Parser().readContents(definition, null, null).getOpenAPI();
+        OAuthFlow flow = openAPI.getComponents().getSecuritySchemes().get("default").getFlows().getImplicit();
+        Map<String, String> savedDisplayNames =
+                (Map<String, String>) flow.getExtensions().get(APISpecParserConstants.SWAGGER_X_SCOPES_DISPLAY_NAMES);
+        Assert.assertEquals(1, savedDisplayNames.size());
+        Assert.assertEquals("Pizza Read Access", savedDisplayNames.get("pizza_read"));
+
+        // The display name is read back, and the key is used when there is no display name.
+        Map<String, String> displayNames = getScopeDisplayNames(definition);
+        Assert.assertEquals(2, displayNames.size());
+        Assert.assertEquals("Pizza Read Access", displayNames.get("pizza_read"));
+        Assert.assertEquals("pizza_write", displayNames.get("pizza_write"));
+
+        // The other scope fields are not changed.
+        for (Scope scope : oas3Parser.getScopes(definition)) {
+            if ("pizza_read".equals(scope.getKey())) {
+                Assert.assertEquals("admin", scope.getRoles());
+                Assert.assertEquals("read pizzas", scope.getDescription());
+            }
+        }
+    }
+
+    @Test
+    public void testScopeDisplayNameIsUpdatedAndRemoved() throws Exception {
+        API api = new API(new APIIdentifier("admin", "PizzaShackAPI", "1.0.0"));
+        api.setScopes(new LinkedHashSet<>(Arrays.asList(
+                createScope("pizza_read", "Pizza Read Access", "admin", "read pizzas"))));
+        api.setUriTemplates(new HashSet<>());
+        String definition = oas3Parser.generateAPIDefinition(new SwaggerData(api));
+        Assert.assertEquals("Pizza Read Access", getScopeDisplayNames(definition).get("pizza_read"));
+
+        // Change the display name and update the definition.
+        api.setScopes(new LinkedHashSet<>(Arrays.asList(
+                createScope("pizza_read", "Pizza Reader", "admin", "read pizzas"))));
+        definition = oas3Parser.generateAPIDefinition(new SwaggerData(api), definition);
+        Assert.assertEquals("Pizza Reader", getScopeDisplayNames(definition).get("pizza_read"));
+
+        // Set the display name back to the key. The saved display name must be removed.
+        api.setScopes(new LinkedHashSet<>(Arrays.asList(
+                createScope("pizza_read", "pizza_read", "admin", "read pizzas"))));
+        definition = oas3Parser.generateAPIDefinition(new SwaggerData(api), definition);
+        Assert.assertEquals("pizza_read", getScopeDisplayNames(definition).get("pizza_read"));
+        Assert.assertFalse(definition.contains(APISpecParserConstants.SWAGGER_X_SCOPES_DISPLAY_NAMES));
+    }
+
+    @Test
+    public void testScopeNameIsKeyWhenDefinitionHasNoDisplayNames() throws Exception {
+        // Definitions saved by older versions have no x-scopes-display-names, so the key is used as before.
+        String relativePath = "definitions" + File.separator + "oas3" + File.separator + "oas3_scopes.json";
+        String content = IOUtils.toString(getClass().getClassLoader().getResourceAsStream(relativePath), "UTF-8");
+        String definition = new org.json.JSONObject(content).getJSONObject("scopesOnlyInSecurity").toString();
+        Assert.assertFalse(definition.contains(APISpecParserConstants.SWAGGER_X_SCOPES_DISPLAY_NAMES));
+        Set<Scope> scopes = oas3Parser.getScopes(definition);
+        Assert.assertFalse(scopes.isEmpty());
+        for (Scope scope : scopes) {
+            Assert.assertEquals(scope.getKey(), scope.getName());
+        }
     }
 
     @Test
