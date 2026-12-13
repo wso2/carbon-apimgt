@@ -2601,6 +2601,17 @@ public class OAS3Parser extends APIDefinition {
             }
         }
         defaultTypeExtension.put(APISpecParserConstants.SWAGGER_X_SCOPES_BINDINGS, defaultScopeBindings);
+        //Check X-Scopes-Display-Names
+        Object noneDefaultDisplayNames = noneDefaultTypeFlow.getExtensions() != null ?
+                noneDefaultTypeFlow.getExtensions().get(APISpecParserConstants.SWAGGER_X_SCOPES_DISPLAY_NAMES) : null;
+        if (noneDefaultDisplayNames instanceof Map) {
+            Object existingDisplayNames =
+                    defaultTypeExtension.get(APISpecParserConstants.SWAGGER_X_SCOPES_DISPLAY_NAMES);
+            Map<String, String> defaultDisplayNames = existingDisplayNames instanceof Map ?
+                    new LinkedHashMap<>((Map<String, String>) existingDisplayNames) : new LinkedHashMap<>();
+            defaultDisplayNames.putAll((Map<String, String>) noneDefaultDisplayNames);
+            defaultTypeExtension.put(APISpecParserConstants.SWAGGER_X_SCOPES_DISPLAY_NAMES, defaultDisplayNames);
+        }
         defaultTypeFlow.setExtensions(defaultTypeExtension);
         return defaultTypeFlow;
     }

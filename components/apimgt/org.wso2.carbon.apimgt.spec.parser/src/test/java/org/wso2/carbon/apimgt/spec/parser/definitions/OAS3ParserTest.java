@@ -631,6 +631,34 @@ public class OAS3ParserTest extends OASTestBase {
     }
 
     @Test
+    public void testScopeDisplayNamesOfOtherSchemesAreKeptWhenProcessingOtherSchemeScopes() throws Exception {
+        // The scopes of a scheme that is not "default" are copied into the default scheme when a definition is
+        // imported. The display names must be copied together with the roles.
+        String definition = "{\"openapi\":\"3.0.1\",\"info\":{\"title\":\"t\",\"version\":\"1\"},"
+                + "\"paths\":{\"/a\":{\"get\":{\"security\":[{\"custom\":[\"pizza_read\"]}],"
+                + "\"responses\":{\"200\":{\"description\":\"ok\"}}}}},"
+                + "\"components\":{\"securitySchemes\":{\"custom\":{\"type\":\"oauth2\",\"flows\":{\"password\":{"
+                + "\"tokenUrl\":\"https://t.com/token\","
+                + "\"scopes\":{\"pizza_read\":\"read pizzas\",\"pizza_write\":\"write pizzas\"},"
+                + "\"x-scopes-bindings\":{\"pizza_read\":\"admin\",\"pizza_write\":\"admin\"},"
+                + "\"x-scopes-display-names\":{\"pizza_read\":\"Pizza Reader\"}}}}}}}";
+
+        String processed = oas3Parser.processOtherSchemeScopes(definition);
+
+        Set<Scope> scopes = oas3Parser.getScopes(processed);
+        Assert.assertEquals(2, scopes.size());
+        for (Scope scope : scopes) {
+            Assert.assertEquals("admin", scope.getRoles());
+            if ("pizza_read".equals(scope.getKey())) {
+                Assert.assertEquals("Pizza Reader", scope.getName());
+            } else {
+                // No display name was saved for this scope, so the key is used.
+                Assert.assertEquals("pizza_write", scope.getName());
+            }
+        }
+    }
+
+    @Test
     public void testScopeNameIsKeyWhenDefinitionHasNoDisplayNames() throws Exception {
         // Definitions saved by older versions have no x-scopes-display-names, so the key is used as before.
         String relativePath = "definitions" + File.separator + "oas3" + File.separator + "oas3_scopes.json";
