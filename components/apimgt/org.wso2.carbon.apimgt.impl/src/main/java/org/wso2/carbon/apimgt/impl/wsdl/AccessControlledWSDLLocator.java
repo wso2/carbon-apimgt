@@ -1,7 +1,7 @@
 /*
- * Copyright (c) 2026, WSO2 LLC. (http://www.wso2.com) All Rights Reserved.
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -15,6 +15,7 @@
  * specific language governing permissions and limitations
  * under the License.
  */
+
 package org.wso2.carbon.apimgt.impl.wsdl;
 
 import org.slf4j.Logger;
@@ -25,6 +26,7 @@ import org.xml.sax.InputSource;
 
 import javax.wsdl.xml.WSDLLocator;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.StringReader;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -150,7 +152,7 @@ public class AccessControlledWSDLLocator implements WSDLLocator {
 
     private InputSource fetchRemote(String effectiveUrl) {
         try {
-            java.io.InputStream stream = fetcher.fetch(effectiveUrl);
+            InputStream stream = fetcher.fetch(effectiveUrl);
             latestImportURI = effectiveUrl;
             InputSource source = new InputSource(stream);
             source.setSystemId(effectiveUrl);
@@ -263,8 +265,8 @@ public class AccessControlledWSDLLocator implements WSDLLocator {
             return true;
         }
         try {
-            return java.nio.file.Paths.get(location).isAbsolute();
-        } catch (java.nio.file.InvalidPathException e) {
+            return Paths.get(location).isAbsolute();
+        } catch (InvalidPathException e) {
             return false;
         }
     }
