@@ -1,12 +1,12 @@
 /*
- *  Copyright (c) 2024, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2024-2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- *  WSO2 LLC. licenses this file to you under the Apache License,
- *  Version 2.0 (the "License"); you may not use this file except
- *  in compliance with the License.
- *  You may obtain a copy of the License at
+ * Choreo Labs licenses this file to you under the Apache License,
+ * Version 2.0 (the "License"); you may not use this file except
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
- *    http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
@@ -115,6 +115,100 @@ public class APIMappingUtilTest {
         JsonObject endpointConfig = jsonParser.parse(model.getEndpointConfig()).getAsJsonObject();
         Assert.assertFalse("implementation_status flag not found",
                 endpointConfig.has(APIConstants.IMPLEMENTATION_STATUS));
+    }
+
+    /**
+     * Context mapping of APIs owned by the API Platform gateway (issue 21228) next to the existing behaviour for
+     * every other DTO. Columns: context, version, initiatedFromGateway, gatewayType, expected template, expected
+     * context.
+     */
+    @Test
+    public void testContextMappingTable() throws Exception {
+
+        Object[][] rows = {
+                // ordinary APIs: the version segment is always appended / kept (old behaviour, unchanged)
+                {"/test", "1.0.0", null, null, "/test/{version}", "/test/1.0.0"},
+                {"test", "1.0.0", null, null, "/test/{version}", "/test/1.0.0"},
+                {"/x/v2", "v2.0.0", null, null, "/x/v2/{version}", "/x/v2/v2.0.0"},
+                {"/x/{version}", "v1", null, null, "/x/{version}", "/x/v1"},
+                {"/{version}/x", "v1", null, null, "/{version}/x", "/v1/x"},
+                // claims of gateway ownership that are not complete keep the old behaviour
+                {"/x/v2", "v2.0.0", true, "Synapse", "/x/v2/{version}", "/x/v2/v2.0.0"},
+                {"/x/v2", "v2.0.0", true, null, "/x/v2/{version}", "/x/v2/v2.0.0"},
+                {"/x/v2", "v2.0.0", false, "APIPlatform", "/x/v2/{version}", "/x/v2/v2.0.0"},
+                {"/x/v2", "v2.0.0", null, "APIPlatform", "/x/v2/{version}", "/x/v2/v2.0.0"},
+                // API Platform gateway APIs: the context is stored as sent, a {version} placeholder is kept
+                {"/x/v2", "v2.0.0", true, "APIPlatform", "/x/v2", "/x/v2"},
+                {"/shop", "v2", true, "APIPlatform", "/shop", "/shop"},
+                {"shop", "v2", true, "apiplatform", "/shop", "/shop"},
+                {"/x/{version}", "v1", true, "APIPlatform", "/x/{version}", "/x/v1"},
+                {"/{version}/x", "v1", true, "APIPlatform", "/{version}/x", "/v1/x"},
+        };
+        for (Object[] row : rows) {
+            APIDTO dto = new APIDTO();
+            dto.setName("synctest-ctx");
+            dto.setVersion((String) row[1]);
+            dto.setContext((String) row[0]);
+            dto.setInitiatedFromGateway((Boolean) row[2]);
+            dto.setGatewayType((String) row[3]);
+            dto.setLifeCycleStatus(APIConstants.CREATED);
+            dto.setOperations(apidto.getOperations());
+            API model = APIMappingUtil.fromDTOtoAPI(dto, PROVIDER);
+            String label = java.util.Arrays.toString(row);
+            Assert.assertEquals("template " + label, row[4], model.getContextTemplate());
+            Assert.assertEquals("context " + label, row[5], model.getContext());
+        }
+    }
+
+    /**
+     * Context shown to clients (Publisher Try Out, export) for a stored template. A trailing {version} is removed
+     * for every API except one owned by the API Platform gateway, which is served exactly as stored (issue 21228).
+     * Columns: stored template, initiatedFromGateway, gatewayType, expected DTO context.
+     */
+    @Test
+    public void testContextForDto() throws Exception {
+
+        Object[][] rows = {
+                // ordinary APIs: the trailing {version} is removed, as before
+                {"/x/{version}", false, null, "/x"},
+                {"/x/{version}", false, "Synapse", "/x"},
+                {"/x/{version}", true, "Synapse", "/x"},
+                {"/x/{version}", false, "APIPlatform", "/x"},
+                {"/x", false, null, "/x"},
+                {"/{version}/x", false, null, "/{version}/x"},
+                // API Platform gateway APIs: the template is shown as stored
+                {"/x/{version}", true, "APIPlatform", "/x/{version}"},
+                {"/x/{version}", true, "apiplatform", "/x/{version}"},
+                {"/x", true, "APIPlatform", "/x"},
+                {"/x/v2", true, "APIPlatform", "/x/v2"},
+                {"/{version}/x", true, "APIPlatform", "/{version}/x"},
+        };
+        for (Object[] row : rows) {
+            Assert.assertEquals("context " + java.util.Arrays.toString(row), row[3],
+                    APIMappingUtil.getContextForDto((String) row[0], (Boolean) row[1], (String) row[2]));
+        }
+    }
+
+    /** What the DTO shows for a gateway-owned API imports back to the same stored context. */
+    @Test
+    public void testGatewayOwnedContextSurvivesDtoRoundTrip() throws Exception {
+
+        for (String template : new String[]{"/x/{version}", "/x", "/x/v1"}) {
+            APIDTO dto = new APIDTO();
+            dto.setName("synctest-dto");
+            dto.setVersion("v1");
+            dto.setContext(APIMappingUtil.getContextForDto(template, true, "APIPlatform"));
+            dto.setInitiatedFromGateway(true);
+            dto.setGatewayType("APIPlatform");
+            dto.setLifeCycleStatus(APIConstants.CREATED);
+            dto.setOperations(apidto.getOperations());
+
+            API reimported = APIMappingUtil.fromDTOtoAPI(dto, PROVIDER);
+
+            Assert.assertEquals("template " + template, template, reimported.getContextTemplate());
+            Assert.assertEquals("context " + template, template.replace("{version}", "v1"),
+                    reimported.getContext());
+        }
     }
 
     @Test

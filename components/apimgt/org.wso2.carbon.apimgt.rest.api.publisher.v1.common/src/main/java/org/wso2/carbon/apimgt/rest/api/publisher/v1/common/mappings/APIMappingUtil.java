@@ -1,19 +1,19 @@
 /*
+ * Copyright (c) 2019-2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- *  Copyright (c) 2019, WSO2 Inc. (http://www.wso2.org) All Rights Reserved.
+ * Choreo Labs licenses this file to you under the Apache License,
+ * Version 2.0 (the "License"); you may not use this file except
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
- *  Licensed under the Apache License, Version 2.0 (the "License");
- *  you may not use this file except in compliance with the License.
- *  You may obtain a copy of the License at
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
- *  http://www.apache.org/licenses/LICENSE-2.0
- *
- *  Unless required by applicable law or agreed to in writing, software
- *  distributed under the License is distributed on an "AS IS" BASIS,
- *  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- *  See the License for the specific language governing permissions and
- *  limitations under the License.
- *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
  */
 package org.wso2.carbon.apimgt.rest.api.publisher.v1.common.mappings;
 
@@ -221,7 +221,12 @@ public class APIMappingUtil {
 
         // This is to support the pluggable version strategy
         // if the context does not contain any {version} segment, we use the default version strategy.
-        context = checkAndSetVersionParam(context);
+        // An API owned by the API Platform gateway carries the exact context the gateway serves, so the version
+        // segment is not appended again; a trailing {version} placeholder that was sent is kept.
+        if (!isPlatformGatewayOwned(dto) || originalContext.endsWith(FORWARD_SLASH
+                + RestApiConstants.API_VERSION_PARAM)) {
+            context = checkAndSetVersionParam(context);
+        }
         model.setContextTemplate(context);
 
         context = updateContextWithVersion(dto.getVersion(), originalContext, context);
@@ -1422,6 +1427,50 @@ public class APIMappingUtil {
         ((APIMetadataListDTO) apiMetadataListDTO).setPagination(paginationDTO);
     }
 
+    /**
+     * Checks whether an API DTO describes an API owned by the API Platform gateway, that is it was created by the
+     * gateway (initiatedFromGateway) and its gateway type is APIPlatform.
+     *
+     * @param dto API DTO
+     * @return true if the DTO is owned by the API Platform gateway
+     */
+    public static boolean isPlatformGatewayOwned(APIDTO dto) {
+
+        return dto != null && isPlatformGatewayOwned(dto.isInitiatedFromGateway(), dto.getGatewayType());
+    }
+
+    /**
+     * Checks whether the given flags describe an API owned by the API Platform gateway.
+     *
+     * @param initiatedFromGateway whether the API was initiated from the gateway
+     * @param gatewayType          gateway type of the API
+     * @return true if initiated from the gateway and the gateway type is APIPlatform
+     */
+    public static boolean isPlatformGatewayOwned(Boolean initiatedFromGateway, String gatewayType) {
+
+        return Boolean.TRUE.equals(initiatedFromGateway)
+                && APIConstants.WSO2_API_PLATFORM_GATEWAY.equalsIgnoreCase(gatewayType);
+    }
+
+    /**
+     * Context shown to clients of the Publisher API (Try Out, export) for a stored context template. A trailing
+     * {version} is removed, except for an API owned by the API Platform gateway: the gateway serves the context
+     * as stored, so a client must see the template to tell /x from /x/{version}.
+     *
+     * @param contextTemplate      stored context template
+     * @param initiatedFromGateway whether the API was initiated from the gateway
+     * @param gatewayType          gateway type of the API
+     * @return the context to put in the DTO
+     */
+    public static String getContextForDto(String contextTemplate, boolean initiatedFromGateway, String gatewayType) {
+
+        String versionSuffix = FORWARD_SLASH + RestApiConstants.API_VERSION_PARAM;
+        if (contextTemplate.endsWith(versionSuffix) && !isPlatformGatewayOwned(initiatedFromGateway, gatewayType)) {
+            return contextTemplate.replace(versionSuffix, EMPTY_STRING);
+        }
+        return contextTemplate;
+    }
+
     private static String checkAndSetVersionParam(String context) {
         // This is to support the new Pluggable version strategy
         // if the context does not contain any {version} segment, we use the default version strategy.
@@ -1708,11 +1757,8 @@ public class APIMappingUtil {
         String providerName = model.getId().getProviderName();
         dto.setProvider(APIUtil.replaceEmailDomainBack(providerName));
         dto.setId(model.getUUID());
-        String context = model.getContextTemplate();
-        if (context.endsWith(FORWARD_SLASH + RestApiConstants.API_VERSION_PARAM)) {
-            context = context.replace(FORWARD_SLASH + RestApiConstants.API_VERSION_PARAM, EMPTY_STRING);
-        }
-        dto.setContext(context);
+        dto.setContext(getContextForDto(model.getContextTemplate(), model.isInitiatedFromGateway(),
+                model.getGatewayType()));
         dto.setCreatedTime(model.getCreatedTime());
         if (model.getLastUpdated() != null) {
             dto.setLastUpdatedTime(Long.toString(model.getLastUpdated().getTime()));

@@ -1,12 +1,12 @@
 /*
- *  Copyright (c) 2020, WSO2 Inc. (http://www.wso2.org) All Rights Reserved.
+ * Copyright (c) 2020-2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- *  WSO2 Inc. licenses this file to you under the Apache License,
- *  Version 2.0 (the "License"); you may not use this file except
- *  in compliance with the License.
- *  You may obtain a copy of the License at
+ * Choreo Labs licenses this file to you under the Apache License,
+ * Version 2.0 (the "License"); you may not use this file except
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
- *    http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
@@ -244,7 +244,34 @@ public class PublisherCommonUtils {
                                              boolean generateSoapToRestSequences)
             throws APIManagementException, ParseException, CryptoException, FaultGatewaysException {
 
-        API apiToUpdate = prepareForUpdateApi(originalAPI, apiDtoToUpdate, apiProvider, tokenScopes);
+        return updateApiAndDefinition(originalAPI, apiDtoToUpdate, apiProvider, tokenScopes, response,
+                generateSoapToRestSequences, false);
+    }
+
+    /**
+     * Update API and API definition. Soap to rest sequence is updated on demand. When the update comes from the
+     * import of an API Platform gateway API, the context sent by the gateway is honoured.
+     *
+     * @param originalAPI                 existing API
+     * @param apiDtoToUpdate              DTO object with updated API data
+     * @param apiProvider                 API Provider
+     * @param tokenScopes                 token scopes
+     * @param generateSoapToRestSequences Option to generate soap to rest sequences.
+     * @param response                    response of the API definition validation
+     * @param platformGatewayImport       true only when called from the import flow
+     * @return updated API
+     * @throws APIManagementException If an error occurs while updating the API and API definition
+     * @throws ParseException         If an error occurs while parsing the endpoint configuration
+     * @throws CryptoException        If an error occurs while encrypting the secret key of API
+     * @throws FaultGatewaysException If an error occurs while updating manage of an existing API
+     */
+    public static API updateApiAndDefinition(API originalAPI, APIDTO apiDtoToUpdate, APIProvider apiProvider,
+                                             String[] tokenScopes, APIDefinitionValidationResponse response,
+                                             boolean generateSoapToRestSequences, boolean platformGatewayImport)
+            throws APIManagementException, ParseException, CryptoException, FaultGatewaysException {
+
+        API apiToUpdate = prepareForUpdateApi(originalAPI, apiDtoToUpdate, apiProvider, tokenScopes,
+                platformGatewayImport);
         String organization = RestApiCommonUtil.getLoggedInUserTenantDomain();
         ArtifactType artifactType = ArtifactType.API;
         if (!PublisherCommonUtils.isStreamingAPI(apiDtoToUpdate) && !APIConstants.APITransportType.GRAPHQL.toString()
@@ -572,6 +599,23 @@ public class PublisherCommonUtils {
 
 
     /**
+     * Keeps the stored gateway ownership of an API owned by the API Platform gateway on the DTO of an update,
+     * whatever the body says, so an ordinary update maps the context the same way as the import did and does not
+     * append the version to it again. APIs that are not gateway-owned are not touched.
+     *
+     * @param originalAPI    the stored API
+     * @param apiDtoToUpdate the DTO of the update
+     */
+    static void keepStoredPlatformGatewayOwnership(API originalAPI, APIDTO apiDtoToUpdate) {
+
+        if (APIConstants.WSO2_API_PLATFORM_GATEWAY.equalsIgnoreCase(originalAPI.getGatewayType())
+                && originalAPI.isInitiatedFromGateway()) {
+            apiDtoToUpdate.setGatewayType(originalAPI.getGatewayType());
+            apiDtoToUpdate.setInitiatedFromGateway(true);
+        }
+    }
+
+    /**
      * Prepare for API object before updating the API.
      *
      * @param originalAPI    Existing API
@@ -584,6 +628,26 @@ public class PublisherCommonUtils {
      */
     private static API prepareForUpdateApi(API originalAPI, APIDTO apiDtoToUpdate, APIProvider apiProvider,
                                            String[] tokenScopes)
+            throws APIManagementException, ParseException, CryptoException {
+
+        return prepareForUpdateApi(originalAPI, apiDtoToUpdate, apiProvider, tokenScopes, false);
+    }
+
+    /**
+     * Prepare for API object before updating the API.
+     *
+     * @param originalAPI           Existing API
+     * @param apiDtoToUpdate        New API DTO to update
+     * @param apiProvider           API Provider
+     * @param tokenScopes           Scopes of the token
+     * @param platformGatewayImport true only when the update comes from the import of an API Platform gateway API;
+     *                              the context sent by the gateway is then honoured
+     * @throws ParseException         If an error occurs while parsing the endpoint configuration
+     * @throws CryptoException        If an error occurs while encrypting the secret key of API
+     * @throws APIManagementException If an error occurs while updating the API
+     */
+    private static API prepareForUpdateApi(API originalAPI, APIDTO apiDtoToUpdate, APIProvider apiProvider,
+                                           String[] tokenScopes, boolean platformGatewayImport)
             throws APIManagementException, ParseException, CryptoException {
 
         APIIdentifier apiIdentifier = originalAPI.getId();
@@ -761,7 +825,9 @@ public class PublisherCommonUtils {
         }
         apiDtoToUpdate.setVersion(apiIdentifier.getVersion());
         apiDtoToUpdate.setProvider(apiIdentifier.getProviderName());
-        apiDtoToUpdate.setContext(originalAPI.getContextTemplate());
+        apiDtoToUpdate.setContext(
+                resolveContextForUpdate(originalAPI, apiDtoToUpdate, apiProvider, platformGatewayImport));
+        keepStoredPlatformGatewayOwnership(originalAPI, apiDtoToUpdate);
         apiDtoToUpdate.setLifeCycleStatus(originalAPI.getStatus());
         apiDtoToUpdate.setType(APIDTO.TypeEnum.fromValue(originalAPI.getType()));
 
@@ -2664,6 +2730,28 @@ public class PublisherCommonUtils {
                                                            OrganizationInfo orgInfo)
             throws APIManagementException, CryptoException, ParseException {
 
+        return addAPIWithGeneratedSwaggerDefinition(dtoWrapper, oasVersion, username, organization, orgInfo, false);
+    }
+
+    /**
+     * Adds an API with a generated Swagger definition based on the provided APIDTOTypeWrapper object.
+     *
+     * @param dtoWrapper            The APIDTOTypeWrapper object containing API details.
+     * @param oasVersion            The OpenAPI Specification version (e.g., "2.0", "3.0.1").
+     * @param username              The username of the user adding the API.
+     * @param organization          The organization to which the API belongs.
+     * @param orgInfo               Organization information for visibility settings.
+     * @param platformGatewayImport true only when called from the import of an API Platform gateway API.
+     * @return The added API object with the generated Swagger definition.
+     * @throws APIManagementException If an error occurs during API addition.
+     * @throws CryptoException        If an error occurs during encryption operations.
+     * @throws ParseException         If an error occurs while parsing the Swagger definition.
+     */
+    public static API addAPIWithGeneratedSwaggerDefinition(APIDTOTypeWrapper dtoWrapper, String oasVersion,
+                                                           String username, String organization,
+                                                           OrganizationInfo orgInfo, boolean platformGatewayImport)
+            throws APIManagementException, CryptoException, ParseException {
+
         String name = dtoWrapper.getName();
         dtoWrapper.setName(name.trim().replaceAll("\\s{2,}", " "));
 
@@ -2733,7 +2821,8 @@ public class PublisherCommonUtils {
             }
         }
 
-        API apiToAdd = prepareToCreateAPIByDTO(dtoWrapper, apiProvider, username, organization);
+        API apiToAdd = prepareToCreateAPIByDTO(dtoWrapper, apiProvider, username, organization,
+                platformGatewayImport);
         return addAPIWithGeneratedSwaggerDefinition(apiToAdd, oasVersion, username, organization, orgInfo, isAsyncAPI);
     }
 
@@ -3248,6 +3337,177 @@ public class PublisherCommonUtils {
     }
 
     /**
+     * Resolves the context template to store when an API is updated. The stored template always wins, except when
+     * the update comes from the import of an API Platform gateway API (platformGatewayImport), the incoming DTO
+     * is gateway-owned (initiatedFromGateway and gatewayType APIPlatform) and the stored API is itself gateway-owned
+     * (an API Platform gateway API created from the gateway, not one created in the Publisher); then the context
+     * sent by the gateway is used.
+     *
+     * @param originalAPI           stored API
+     * @param apiDtoToUpdate        incoming DTO
+     * @param apiProvider           API provider
+     * @param platformGatewayImport true only on the import path
+     * @return the context template to store
+     * @throws APIManagementException if the incoming context is already used by another API
+     */
+    static String resolveContextForUpdate(API originalAPI, APIDTO apiDtoToUpdate, APIProvider apiProvider,
+                                          boolean platformGatewayImport) throws APIManagementException {
+
+        return resolveContextForUpdate(originalAPI, apiDtoToUpdate, apiProvider, platformGatewayImport,
+                originalAPI.getOrganization());
+    }
+
+    /**
+     * Same as above with the organization given explicitly, for callers whose stored API does not carry it yet.
+     */
+    static String resolveContextForUpdate(API originalAPI, APIDTO apiDtoToUpdate, APIProvider apiProvider,
+                                          boolean platformGatewayImport, String organization)
+            throws APIManagementException {
+
+        String storedTemplate = originalAPI.getContextTemplate();
+        if (!platformGatewayImport || !APIMappingUtil.isPlatformGatewayOwned(apiDtoToUpdate)
+                || !APIConstants.WSO2_API_PLATFORM_GATEWAY.equalsIgnoreCase(originalAPI.getGatewayType())
+                || !originalAPI.isInitiatedFromGateway()
+                || StringUtils.isBlank(apiDtoToUpdate.getContext())) {
+            return storedTemplate;
+        }
+
+        String incoming = apiDtoToUpdate.getContext().trim();
+        incoming = incoming.startsWith("/") ? incoming : ("/" + incoming);
+        while (incoming.length() > 1 && incoming.endsWith("/")) {
+            incoming = incoming.substring(0, incoming.length() - 1);
+        }
+        if (!MultitenantConstants.SUPER_TENANT_DOMAIN_NAME.equalsIgnoreCase(organization)
+                && !incoming.contains("/t/" + organization)) {
+            incoming = "/t/" + organization + incoming;
+        }
+        if (incoming.equals(storedTemplate)) {
+            return storedTemplate;
+        }
+
+        String versionSuffix = "/" + APIConstants.VERSION_PLACEHOLDER;
+        String incomingBase = incoming.endsWith(versionSuffix)
+                ? incoming.substring(0, incoming.length() - versionSuffix.length()) : incoming;
+        String storedBase = storedTemplate != null && storedTemplate.endsWith(versionSuffix)
+                ? storedTemplate.substring(0, storedTemplate.length() - versionSuffix.length()) : storedTemplate;
+        if (incomingBase.equals(storedBase)) {
+            // Same context family (for example an API stored as /x/{version} by an earlier sync): no clash possible.
+            return incoming;
+        }
+
+        // The database keeps the context template without the trailing {version}, so own versions are
+        // compared in that form (a sibling stored as /shared/{version} owns /shared).
+        Set<String> ownBases = new HashSet<>();
+        for (API sameName : getExistingVersionsOfName(apiProvider, originalAPI.getId().getProviderName(),
+                originalAPI.getId().getApiName(), originalAPI.getId().getProviderName(), organization)) {
+            // Only versions of this API that are API Platform gateway APIs share its context scope; a version on
+            // another gateway type does not exempt the context from the duplicate check.
+            if (sameName != null && sameName.getContextTemplate() != null
+                    && APIConstants.WSO2_API_PLATFORM_GATEWAY.equalsIgnoreCase(sameName.getGatewayType())) {
+                ownBases.add(stripVersionPlaceholder(sameName.getContextTemplate()).toLowerCase());
+            }
+        }
+        if (ownBases.contains(incomingBase.toLowerCase())) {
+            return incoming; // a context another version of this same API already uses
+        }
+        // The duplicate query compares the GATEWAY_VENDOR column, which holds the gateway type ("APIPlatform") for
+        // an API Platform gateway API; derive it exactly as the DAO does when it stores the API.
+        String gatewayVendor = APIUtil.setGatewayVendorBeforeInsertion(originalAPI.getGatewayVendor(),
+                originalAPI.getGatewayType());
+        for (String form : new String[]{incoming, incomingBase, incomingBase + versionSuffix}) {
+            if (apiProvider.isDuplicateContextTemplateMatchingOrganizationAndGatewayVendor(form, organization,
+                    gatewayVendor)) {
+                throw new APIManagementException("Duplicate API context already exists",
+                        ExceptionCodes.from(ExceptionCodes.API_CONTEXT_ALREADY_EXISTS, incoming));
+            }
+        }
+        return incoming;
+    }
+
+    private static String stripVersionPlaceholder(String template) {
+
+        String suffix = "/" + APIConstants.VERSION_PLACEHOLDER;
+        return template.endsWith(suffix) ? template.substring(0, template.length() - suffix.length()) : template;
+    }
+
+    /**
+     * Loads every existing version of an API name, the same way APIProvider.isValidContext does.
+     */
+    private static List<API> getExistingVersionsOfName(APIProvider apiProvider, String providerName, String apiName,
+                                                       String username, String organization)
+            throws APIManagementException {
+
+        providerName = StringUtils.isBlank(providerName) ? username : providerName;
+        providerName = APIUtil.replaceEmailDomainBack(providerName);
+        List<API> result = new ArrayList<>();
+        List<String> versions = apiProvider.getApiVersionsMatchingApiNameAndOrganization(apiName, providerName,
+                organization);
+        if (versions == null) {
+            return result;
+        }
+        for (String version : versions) {
+            APIIdentifier identifier = new APIIdentifier(providerName, apiName, version);
+            String uuid = apiProvider.getUUIDFromIdentifier(identifier, organization);
+            result.add(uuid == null ? null : apiProvider.getAPIbyUUID(uuid, organization));
+        }
+        return result;
+    }
+
+    /**
+     * Replaces the cross-API part of the skipped validation: a new version of a gateway API may use a context its
+     * own versions already use, or a free one, but never a context that belongs to another API.
+     *
+     * @param contextBase context without the trailing {version}, as the database keeps it
+     */
+    private static void checkGatewayContextNotUsedByAnotherAPI(String contextBase, APIDTOTypeWrapper dtoWrapper,
+                                                               APIProvider apiProvider, String username,
+                                                               String organization) throws APIManagementException {
+
+        String providerName = StringUtils.isBlank(dtoWrapper.getProvider()) ? username : dtoWrapper.getProvider();
+        for (API existing : getExistingVersionsOfName(apiProvider, providerName, dtoWrapper.getName(), username,
+                organization)) {
+            if (existing != null && existing.getContextTemplate() != null
+                    && stripVersionPlaceholder(existing.getContextTemplate()).equalsIgnoreCase(contextBase)) {
+                return;
+            }
+        }
+        String gatewayVendor = APIUtil.setGatewayVendorBeforeInsertion(dtoWrapper.getGatewayVendor(),
+                dtoWrapper.getGatewayType());
+        if (apiProvider.isDuplicateContextTemplateMatchingOrganizationAndGatewayVendor(contextBase, organization,
+                gatewayVendor)) {
+            throw new APIManagementException("Duplicate API context already exists",
+                    ExceptionCodes.from(ExceptionCodes.API_CONTEXT_ALREADY_EXISTS, contextBase));
+        }
+    }
+
+    /**
+     * Decides whether the context template validation (APIProvider.isValidContext) is skipped when an API is
+     * created through the import of an API Platform gateway API. It is skipped only when the import flag is set,
+     * the DTO is gateway-owned and every existing version of the API name is itself an API Platform gateway API.
+     */
+    private static boolean skipContextTemplateValidation(boolean platformGatewayImport,
+                                                         APIDTOTypeWrapper dtoWrapper, APIProvider apiProvider,
+                                                         List<String> existingVersions, String username,
+                                                         String organization) throws APIManagementException {
+
+        if (!platformGatewayImport
+                || !APIMappingUtil.isPlatformGatewayOwned(dtoWrapper.getInitiatedFromGateway(),
+                dtoWrapper.getGatewayType())
+                || existingVersions == null || existingVersions.isEmpty()) {
+            return false;
+        }
+        String providerName = StringUtils.isBlank(dtoWrapper.getProvider()) ? username : dtoWrapper.getProvider();
+        for (API existing : getExistingVersionsOfName(apiProvider, providerName, dtoWrapper.getName(), username,
+                organization)) {
+            if (existing == null || !APIConstants.WSO2_API_PLATFORM_GATEWAY.equalsIgnoreCase(
+                    existing.getGatewayType())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
      * Prepares the API Model object to be created using the DTO object.
      *
      * @param apiDtoTypeWrapper     APIDTOWrapper of the API
@@ -3259,6 +3519,26 @@ public class PublisherCommonUtils {
      */
     public static API prepareToCreateAPIByDTO(APIDTOTypeWrapper apiDtoTypeWrapper, APIProvider apiProvider,
                                               String username, String organization) throws APIManagementException {
+
+        return prepareToCreateAPIByDTO(apiDtoTypeWrapper, apiProvider, username, organization, false);
+    }
+
+    /**
+     * Prepares the API Model object to be created using the DTO object.
+     *
+     * @param apiDtoTypeWrapper     APIDTOWrapper of the API
+     * @param apiProvider           API Provider
+     * @param username              Username
+     * @param organization          Organization Identifier
+     * @param platformGatewayImport true only when called from the import of an API Platform gateway API; the
+     *                              context template validation is then skipped for gateway-owned APIs whose
+     *                              existing versions are all gateway-created
+     * @return API object to be created
+     * @throws APIManagementException Error while creating the API
+     */
+    public static API prepareToCreateAPIByDTO(APIDTOTypeWrapper apiDtoTypeWrapper, APIProvider apiProvider,
+                                              String username, String organization, boolean platformGatewayImport)
+            throws APIManagementException {
 
         String context = apiDtoTypeWrapper.getContext();
         context = context.startsWith("/") ? context : ("/" + context);
@@ -3371,8 +3651,12 @@ public class PublisherCommonUtils {
         String contextTemplate = context.contains(APIConstants.VERSION_PLACEHOLDER) ?
                 context : context + "/" + APIConstants.VERSION_PLACEHOLDER;
 
-        if (!apiProvider.isValidContext(apiDtoTypeWrapper.getProvider(), apiDtoTypeWrapper.getName(), contextTemplate,
+        if (skipContextTemplateValidation(platformGatewayImport, apiDtoTypeWrapper, apiProvider, apiVersions,
                 username, organization)) {
+            checkGatewayContextNotUsedByAnotherAPI(context, apiDtoTypeWrapper, apiProvider, username,
+                    organization);
+        } else if (!apiProvider.isValidContext(apiDtoTypeWrapper.getProvider(), apiDtoTypeWrapper.getName(),
+                contextTemplate, username, organization)) {
             throw new APIManagementException(ExceptionCodes.BLOCK_CONDITION_UNSUPPORTED_API_CONTEXT);
         }
 
