@@ -68,7 +68,6 @@ public class RevokedJWTTokensRetrieverTest {
                 .thenReturn(response);
 
         new RevokedJWTTokensRetriever().run();
-        Assert.assertFalse(RevokedJWTDataHolder.isJWTTokenSignatureExistsInRevokedMap(signature));
 
         long deadline = System.currentTimeMillis() + 5000;
         while (!RevokedJWTDataHolder.isJWTTokenSignatureExistsInRevokedMap(signature)

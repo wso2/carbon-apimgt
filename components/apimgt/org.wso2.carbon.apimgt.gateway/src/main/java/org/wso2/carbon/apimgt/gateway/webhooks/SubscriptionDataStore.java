@@ -23,6 +23,7 @@ import org.apache.commons.codec.binary.Base64;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.apache.http.HttpResponse;
+import org.apache.http.HttpStatus;
 import org.apache.http.client.HttpClient;
 import org.apache.http.client.methods.HttpGet;
 import org.apache.http.util.EntityUtils;
@@ -42,9 +43,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 /*
 This class holds the subscribers map of the tenant
@@ -56,8 +59,9 @@ public class SubscriptionDataStore {
     private static final Log log = LogFactory.getLog(SubscriptionDataStore.class);
     private volatile Map<String, Map<String, WebhooksDTO>> subscribersMap;
     private volatile Map<String, Boolean> throttlingStatusMap;
-    private List<Runnable> pendingUpdates;
+    private List<Consumer<Map<String, Map<String, WebhooksDTO>>>> pendingUpdates;
     private ScheduledFuture<?> retryTask;
+    private volatile boolean stopped;
     ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor();
 
     public SubscriptionDataStore(String tenantDomain) {
@@ -84,10 +88,28 @@ public class SubscriptionDataStore {
      * This method is used to reload the subscriptions from the event hub and replace the in memory maps.
      */
     public void refreshStore() {
-        executor.submit(this::reloadStore);
+        if (stopped) {
+            return;
+        }
+        try {
+            executor.submit(this::reloadStore);
+        } catch (RejectedExecutionException e) {
+            log.debug("Webhooks subscription store of tenant: " + tenantDomain + " is already stopped.");
+        }
+    }
+
+    /**
+     * This method is used to stop the store when the tenant is unloaded, so no further reloads are attempted.
+     */
+    public void shutdown() {
+        stopped = true;
+        executor.shutdownNow();
     }
 
     private void reloadStore() {
+        if (stopped) {
+            return;
+        }
         if (retryTask != null) {
             retryTask.cancel(false);
             retryTask = null;
@@ -113,6 +135,9 @@ public class SubscriptionDataStore {
             synchronized (this) {
                 pendingUpdates = null;
             }
+            if (stopped) {
+                return;
+            }
             log.warn("Webhooks subscriptions were not refreshed for tenant: " + tenantDomain + ". Retrying after "
                     + retrievalRetries + " seconds...");
             retryTask = executor.schedule(this::reloadStore, retrievalRetries, TimeUnit.SECONDS);
@@ -128,11 +153,11 @@ public class SubscriptionDataStore {
                         .put(subscriber.getCallbackURL(), subscriber);
                 newThrottlingStatusMap.putIfAbsent(throttleKey, false);
             }
-            List<Runnable> updates = pendingUpdates;
+            // Replay before publishing so readers never see the snapshot without these updates.
+            pendingUpdates.forEach(update -> update.accept(newSubscribersMap));
             pendingUpdates = null;
             this.subscribersMap = newSubscribersMap;
             this.throttlingStatusMap = newThrottlingStatusMap;
-            updates.forEach(Runnable::run);
         }
     }
 
@@ -143,9 +168,9 @@ public class SubscriptionDataStore {
      * @param subscriber        the subscriber.
      */
     public synchronized void addSubscriber(String key, WebhooksDTO subscriber) {
-        Runnable update = () -> subscribersMap.computeIfAbsent(key, k -> new ConcurrentHashMap<>())
-                .put(subscriber.getCallbackURL(), subscriber);
-        update.run();
+        Consumer<Map<String, Map<String, WebhooksDTO>>> update = map -> map.computeIfAbsent(key,
+                k -> new ConcurrentHashMap<>()).put(subscriber.getCallbackURL(), subscriber);
+        update.accept(subscribersMap);
         if (pendingUpdates != null) {
             pendingUpdates.add(update);
         }
@@ -179,14 +204,14 @@ public class SubscriptionDataStore {
      * @param subscriber        the subscriber.
      */
     public synchronized void removeSubscriber(String key, WebhooksDTO subscriber) {
-        Runnable update = () -> {
-            Map<String, WebhooksDTO> existingSubscribers = subscribersMap.get(key);
+        Consumer<Map<String, Map<String, WebhooksDTO>>> update = map -> {
+            Map<String, WebhooksDTO> existingSubscribers = map.get(key);
             if (existingSubscribers != null) {
                 existingSubscribers.values().removeIf(existingSubscriber -> existingSubscriber.getCallbackURL()
                         .equals(subscriber.getCallbackURL()));
             }
         };
-        update.run();
+        update.accept(subscribersMap);
         if (pendingUpdates != null) {
             pendingUpdates.add(update);
         }
@@ -230,6 +255,12 @@ public class SubscriptionDataStore {
                     }
                 }
             } while (retry);
+            int statusCode = httpResponse.getStatusLine().getStatusCode();
+            if (statusCode != HttpStatus.SC_OK) {
+                log.error("Failed retrieving webhooks subscription data for tenant: " + tenantDomain
+                        + ". Status code: " + statusCode);
+                return null;
+            }
             return EntityUtils.toString(httpResponse.getEntity(), "UTF-8");
         } catch (IOException | InterruptedException e) {
             log.error("Exception when retrieving webhooks subscription data from remote endpoint ", e);

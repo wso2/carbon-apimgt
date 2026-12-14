@@ -18,10 +18,13 @@
 package org.wso2.carbon.apimgt.gateway.webhooks;
 
 import org.apache.http.HttpEntity;
+import org.apache.http.HttpStatus;
+import org.apache.http.HttpVersion;
 import org.apache.http.client.HttpClient;
 import org.apache.http.client.methods.CloseableHttpResponse;
 import org.apache.http.client.methods.HttpGet;
 import org.apache.http.entity.BasicHttpEntity;
+import org.apache.http.message.BasicStatusLine;
 import org.junit.Assert;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -55,18 +58,29 @@ public class SubscriptionDataStoreTest {
         PowerMockito.mockStatic(WebhooksUtils.class);
         BDDMockito.given(WebhooksUtils.getEventHubConfiguration()).willReturn(eventHubConfigurationDto);
 
-        // The first retrieval fails while reading the response, the second one succeeds
+        // The first retrieval returns a server error, the second one fails while reading the response and the
+        // third one succeeds
+        BasicHttpEntity errorEntity = new BasicHttpEntity();
+        errorEntity.setContent(new ByteArrayInputStream("{\"code\":500,\"message\":\"error\"}".getBytes()));
+        CloseableHttpResponse errorResponse = Mockito.mock(CloseableHttpResponse.class);
+        Mockito.when(errorResponse.getStatusLine()).thenReturn(
+                new BasicStatusLine(HttpVersion.HTTP_1_1, HttpStatus.SC_INTERNAL_SERVER_ERROR, "error"));
+        Mockito.when(errorResponse.getEntity()).thenReturn(errorEntity);
         HttpEntity failingEntity = Mockito.mock(HttpEntity.class);
         Mockito.when(failingEntity.getContent()).thenThrow(new IOException("connection reset"));
         CloseableHttpResponse failedResponse = Mockito.mock(CloseableHttpResponse.class);
+        Mockito.when(failedResponse.getStatusLine()).thenReturn(
+                new BasicStatusLine(HttpVersion.HTTP_1_1, HttpStatus.SC_OK, "OK"));
         Mockito.when(failedResponse.getEntity()).thenReturn(failingEntity);
         BasicHttpEntity httpEntity = new BasicHttpEntity();
         httpEntity.setContent(new ByteArrayInputStream(content.getBytes()));
         CloseableHttpResponse httpResponse = Mockito.mock(CloseableHttpResponse.class);
+        Mockito.when(httpResponse.getStatusLine()).thenReturn(
+                new BasicStatusLine(HttpVersion.HTTP_1_1, HttpStatus.SC_OK, "OK"));
         Mockito.when(httpResponse.getEntity()).thenReturn(httpEntity);
         HttpClient httpClient = Mockito.mock(HttpClient.class);
-        Mockito.when(httpClient.execute(Mockito.any(HttpGet.class))).thenReturn(failedResponse)
-                .thenReturn(httpResponse);
+        Mockito.when(httpClient.execute(Mockito.any(HttpGet.class))).thenReturn(errorResponse)
+                .thenReturn(failedResponse).thenReturn(httpResponse);
         PowerMockito.mockStatic(APIUtil.class);
         BDDMockito.given(APIUtil.getHttpClient(Mockito.anyInt(), Mockito.anyString())).willReturn(httpClient);
 
@@ -75,12 +89,12 @@ public class SubscriptionDataStoreTest {
         Assert.assertTrue(subscriptionDataStore.getThrottleStatus("app1_api1"));
 
         List<WebhooksDTO> subscribers = null;
-        long deadline = System.currentTimeMillis() + (SubscriptionDataStore.retrievalRetries + 15) * 1000L;
+        long deadline = System.currentTimeMillis() + (2 * SubscriptionDataStore.retrievalRetries + 15) * 1000L;
         while (subscribers == null && System.currentTimeMillis() < deadline) {
             Thread.sleep(500);
             subscribers = subscriptionDataStore.getSubscribers("api1_topic1");
         }
-        subscriptionDataStore.executor.shutdownNow();
+        subscriptionDataStore.shutdown();
         Assert.assertNotNull(subscribers);
         Assert.assertEquals(1, subscribers.size());
         Assert.assertEquals("http://localhost/callback", subscribers.get(0).getCallbackURL());
