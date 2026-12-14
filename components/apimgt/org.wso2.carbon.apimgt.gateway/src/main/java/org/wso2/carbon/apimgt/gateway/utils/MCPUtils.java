@@ -62,6 +62,7 @@ import java.util.Map;
 
 public class MCPUtils {
     private static final Log log = LogFactory.getLog(MCPUtils.class);
+    private static final String CONTENT_ENCODING_HEADER = "Content-Encoding";
 
     /**
      * Validates the MCP request.
@@ -522,12 +523,30 @@ public class MCPUtils {
     }
 
     /**
+     * Removes the Content-Encoding header from the transport headers of the message. In the response flow these
+     * headers still hold the backend's response headers. An MCP error replaces the body with a plain JSON-RPC
+     * payload, so a stale Content-Encoding (e.g. br or zstd) would make clients fail to decode the error.
+     *
+     * @param messageContext message context of the request
+     */
+    private static void removeContentEncoding(MessageContext messageContext) {
+        org.apache.axis2.context.MessageContext axis2MC =
+                ((Axis2MessageContext) messageContext).getAxis2MessageContext();
+        Object headers = axis2MC.getProperty(org.apache.axis2.context.MessageContext.TRANSPORT_HEADERS);
+        if (headers instanceof Map) {
+            ((Map<?, ?>) headers).keySet().removeIf(
+                    name -> CONTENT_ENCODING_HEADER.equalsIgnoreCase(String.valueOf(name)));
+        }
+    }
+
+    /**
      * This method handles failures
      *
      * @param messageContext    message context of the request
      * @param responseDto      payload of the error
      */
     public static void handleMCPFailure(MessageContext messageContext, McpResponseDto responseDto) {
+        removeContentEncoding(messageContext);
         messageContext.setProperty("MCP_ID", null);
         messageContext.setProperty(SynapseConstants.ERROR_MESSAGE, responseDto.getResponse());
         messageContext.setProperty("MCP_ERROR_CODE", responseDto.getStatusCode());

@@ -98,6 +98,20 @@ public class McpMediator extends AbstractMediator implements ManagedLifecycle {
         this.mcpDirection = mcpDirection;
     }
 
+    /**
+     * The OUT flow must not make the sequence content aware. For server proxy APIs the response body is never
+     * consumed here (it is only built on demand when analytics needs it), and for the other MCP servers
+     * {@code handleMcpResponse} builds the response itself. If the sequence were content aware,
+     * Synapse would build the backend response before this mediator runs, which fails for bodies compressed
+     * with an encoding Synapse cannot decompress (e.g. br or zstd) and also delays streamed (SSE) responses.
+     *
+     * @return false for the OUT flow, true otherwise
+     */
+    @Override
+    public boolean isContentAware() {
+        return !OUT_FLOW.equals(mcpDirection);
+    }
+
     @Override
     public boolean mediate(MessageContext messageContext) {
         String path = (String) messageContext.getProperty(APIMgtGatewayConstants.API_ELECTED_RESOURCE);
