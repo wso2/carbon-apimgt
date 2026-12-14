@@ -1209,6 +1209,79 @@ public class PublisherCommonUtils {
         if (apiDtoToUpdate.getOperations() == null || apiDtoToUpdate.getOperations().isEmpty()) {
             throw new APIManagementException(ExceptionCodes.NO_RESOURCES_FOUND);
         }
+        try {
+            JSONParser parser = new JSONParser();
+            String oldEndpointConfigString = originalAPI.getEndpointConfig();
+            JSONObject oldEndpointConfig = null;
+            if (StringUtils.isNotBlank(oldEndpointConfigString)) {
+                oldEndpointConfig = (JSONObject) parser.parse(oldEndpointConfigString);
+            }
+            String oldProductionApiSecret = null;
+            String oldSandboxApiSecret = null;
+            Object oldProductionCustomParams = null;
+            Object oldSandboxCustomParams = null;
+            boolean oldEndpointConfigNormalized = false;
+
+            if (oldEndpointConfig != null && oldEndpointConfig.containsKey(APIConstants.ENDPOINT_SECURITY)) {
+                JSONObject oldEndpointSecurity =
+                        (JSONObject) oldEndpointConfig.get(APIConstants.ENDPOINT_SECURITY);
+                if (oldEndpointSecurity != null && oldEndpointSecurity.get(
+                        APIConstants.OAuthConstants.ENDPOINT_SECURITY_PRODUCTION) != null) {
+                    JSONObject oldEndpointSecurityProduction = (JSONObject) oldEndpointSecurity
+                            .get(APIConstants.OAuthConstants.ENDPOINT_SECURITY_PRODUCTION);
+                    if (oldEndpointSecurityProduction.get(APIConstants.OAuthConstants.OAUTH_CLIENT_ID) != null
+                            && oldEndpointSecurityProduction.get(APIConstants.OAuthConstants.OAUTH_CLIENT_SECRET)
+                            != null) {
+                        oldProductionApiSecret = oldEndpointSecurityProduction
+                                .get(APIConstants.OAuthConstants.OAUTH_CLIENT_SECRET).toString();
+                    }
+                    if (oldEndpointSecurityProduction.get(
+                            APIConstants.OAuthConstants.OAUTH_CUSTOM_PARAMETERS) != null) {
+                        Object oldProductionCustomParametersValue = oldEndpointSecurityProduction
+                                .get(APIConstants.OAuthConstants.OAUTH_CUSTOM_PARAMETERS);
+                        oldProductionCustomParams = parser.parse(oldProductionCustomParametersValue.toString());
+                        if (oldProductionCustomParametersValue instanceof Map) {
+                            oldEndpointSecurityProduction.put(APIConstants.OAuthConstants.OAUTH_CUSTOM_PARAMETERS,
+                                    JSONObject.toJSONString((Map) oldProductionCustomParametersValue));
+                            oldEndpointConfigNormalized = true;
+                        }
+                    }
+                }
+                if (oldEndpointSecurity != null && oldEndpointSecurity.get(
+                        APIConstants.OAuthConstants.ENDPOINT_SECURITY_SANDBOX) != null) {
+                    JSONObject oldEndpointSecuritySandbox = (JSONObject) oldEndpointSecurity
+                            .get(APIConstants.OAuthConstants.ENDPOINT_SECURITY_SANDBOX);
+                    if (oldEndpointSecuritySandbox.get(APIConstants.OAuthConstants.OAUTH_CLIENT_ID) != null
+                            && oldEndpointSecuritySandbox.get(APIConstants.OAuthConstants.OAUTH_CLIENT_SECRET)
+                            != null) {
+                        oldSandboxApiSecret = oldEndpointSecuritySandbox
+                                .get(APIConstants.OAuthConstants.OAUTH_CLIENT_SECRET).toString();
+                    }
+                    if (oldEndpointSecuritySandbox.get(
+                            APIConstants.OAuthConstants.OAUTH_CUSTOM_PARAMETERS) != null) {
+                        Object oldSandboxCustomParametersValue = oldEndpointSecuritySandbox
+                                .get(APIConstants.OAuthConstants.OAUTH_CUSTOM_PARAMETERS);
+                        oldSandboxCustomParams = parser.parse(oldSandboxCustomParametersValue.toString());
+                        if (oldSandboxCustomParametersValue instanceof Map) {
+                            oldEndpointSecuritySandbox.put(APIConstants.OAuthConstants.OAUTH_CUSTOM_PARAMETERS,
+                                    JSONObject.toJSONString((Map) oldSandboxCustomParametersValue));
+                            oldEndpointConfigNormalized = true;
+                        }
+                    }
+                }
+            }
+
+            Map endpointConfig = (Map) apiDtoToUpdate.getEndpointConfig();
+            encryptEndpointSecurityOAuthCredentials(endpointConfig, CryptoUtil.getDefaultCryptoUtil(),
+                    oldProductionApiSecret, oldSandboxApiSecret, oldProductionCustomParams, oldSandboxCustomParams,
+                    new APIDTOTypeWrapper(apiDtoToUpdate));
+            if (oldEndpointConfig != null && (synchronizeMCPServerOAuthCredentials(endpointConfig,
+                    oldEndpointConfig) || oldEndpointConfigNormalized)) {
+                originalAPI.setEndpointConfig(oldEndpointConfig.toJSONString());
+            }
+        } catch (ParseException | CryptoException e) {
+            throw new APIManagementException("Error while processing MCP server endpoint security credentials", e);
+        }
         API apiToUpdate = APIMappingUtil.fromMCPServerDTOtoAPI(apiDtoToUpdate, apiIdentifier.getProviderName());
         if (APIConstants.PUBLIC_STORE_VISIBILITY.equals(apiToUpdate.getVisibility())) {
             apiToUpdate.setVisibleRoles(StringUtils.EMPTY);
@@ -1253,6 +1326,31 @@ public class PublisherCommonUtils {
         apiToUpdate.setSubtype(originalAPI.getSubtype());
 
         return apiToUpdate;
+    }
+
+    private static boolean synchronizeMCPServerOAuthCredentials(Map endpointConfig, JSONObject oldEndpointConfig) {
+
+        if (endpointConfig == null || endpointConfig.get(APIConstants.ENDPOINT_SECURITY) == null ||
+                oldEndpointConfig.get(APIConstants.ENDPOINT_SECURITY) == null) {
+            return false;
+        }
+        Map endpointSecurity = (Map) endpointConfig.get(APIConstants.ENDPOINT_SECURITY);
+        Map oldEndpointSecurity = (Map) oldEndpointConfig.get(APIConstants.ENDPOINT_SECURITY);
+        boolean updated = false;
+        for (String environment : Arrays.asList(APIConstants.OAuthConstants.ENDPOINT_SECURITY_PRODUCTION,
+                APIConstants.OAuthConstants.ENDPOINT_SECURITY_SANDBOX)) {
+            Map stage = (Map) endpointSecurity.get(environment);
+            Map oldStage = (Map) oldEndpointSecurity.get(environment);
+            if (stage != null && oldStage != null && APIConstants.ENDPOINT_SECURITY_TYPE_OAUTH.equalsIgnoreCase(
+                    (String) stage.get(APIConstants.OAuthConstants.ENDPOINT_SECURITY_TYPE))) {
+                oldStage.put(APIConstants.OAuthConstants.OAUTH_CLIENT_SECRET,
+                        stage.get(APIConstants.OAuthConstants.OAUTH_CLIENT_SECRET));
+                oldStage.put(APIConstants.OAuthConstants.OAUTH_CUSTOM_PARAMETERS,
+                        stage.get(APIConstants.OAuthConstants.OAUTH_CUSTOM_PARAMETERS));
+                updated = true;
+            }
+        }
+        return updated;
     }
 
     private static boolean isApplicableTier(Tier tier, boolean isAsyncAPI, boolean isAIAPI) {
@@ -1646,7 +1744,8 @@ public class PublisherCommonUtils {
             throws CryptoException, APIManagementException, ParseException {
 
         encryptEndpointSecurityOAuthInternal(endpointConfig, cryptoUtil, oldProductionApiSecret, oldSandboxApiSecret,
-                oldProductionCustomParams, oldSandboxCustomParams, apiDtoTypeWrapper::setEndpointConfig);
+                oldProductionCustomParams, oldSandboxCustomParams, apiDtoTypeWrapper::setEndpointConfig,
+                apiDtoTypeWrapper.isMCPServerDTO());
     }
 
     /**
@@ -1669,6 +1768,19 @@ public class PublisherCommonUtils {
                                                             Object oldProductionCustomParams,
                                                             Object oldSandboxCustomParams,
                                                             Consumer<Map> endpointConfigSetter)
+            throws CryptoException, APIManagementException, ParseException {
+
+        encryptEndpointSecurityOAuthInternal(endpointConfig, cryptoUtil, oldProductionApiSecret, oldSandboxApiSecret,
+                oldProductionCustomParams, oldSandboxCustomParams, endpointConfigSetter, false);
+    }
+
+    private static void encryptEndpointSecurityOAuthInternal(Map endpointConfig, CryptoUtil cryptoUtil,
+                                                              String oldProductionApiSecret,
+                                                              String oldSandboxApiSecret,
+                                                              Object oldProductionCustomParams,
+                                                              Object oldSandboxCustomParams,
+                                                              Consumer<Map> endpointConfigSetter,
+                                                              boolean validateMCPServerStoredSecrets)
             throws CryptoException, APIManagementException, ParseException {
         // OAuth 2.0 backend protection: API Key and API Secret encryption
         String customParametersString;
@@ -1695,7 +1807,8 @@ public class PublisherCommonUtils {
                         }
 
                         // Process secret custom parameters
-                        encryptSecretCustomParameters(cryptoUtil, oldProductionCustomParams, customParametersHashMap);
+                        encryptSecretCustomParameters(cryptoUtil, oldProductionCustomParams, customParametersHashMap,
+                                validateMCPServerStoredSecrets);
                         customParametersString = JSONObject.toJSONString(customParametersHashMap);
                     } else if (endpointSecurityProduction.get(APIConstants.OAuthConstants.OAUTH_CUSTOM_PARAMETERS)
                             != null) {
@@ -1706,7 +1819,8 @@ public class PublisherCommonUtils {
                                 (JSONObject) parser.parse(existingCustomParametersString));
 
                         // Process secret custom parameters
-                        encryptSecretCustomParameters(cryptoUtil, oldProductionCustomParams, customParametersMap);
+                        encryptSecretCustomParameters(cryptoUtil, oldProductionCustomParams, customParametersMap,
+                                validateMCPServerStoredSecrets);
                         customParametersString = JSONObject.toJSONString(customParametersMap);
                     } else {
                         customParametersString = "{}";
@@ -1715,7 +1829,10 @@ public class PublisherCommonUtils {
                     endpointSecurityProduction
                             .put(APIConstants.OAuthConstants.OAUTH_CUSTOM_PARAMETERS, customParametersString);
 
-                    if (APIConstants.OAuthConstants.OAUTH.equals(productionEndpointType)) {
+                    if (APIConstants.OAuthConstants.OAUTH.equals(productionEndpointType) ||
+                            (validateMCPServerStoredSecrets &&
+                                    APIConstants.ENDPOINT_SECURITY_TYPE_OAUTH.equalsIgnoreCase(
+                                            productionEndpointType))) {
                         if (endpointSecurityProduction.get(APIConstants.OAuthConstants.OAUTH_CLIENT_SECRET) != null
                                 && StringUtils.isNotBlank(
                                 endpointSecurityProduction.get(APIConstants.OAuthConstants.OAUTH_CLIENT_SECRET)
@@ -1727,7 +1844,9 @@ public class PublisherCommonUtils {
                                     .put(APIConstants.OAuthConstants.OAUTH_CLIENT_SECRET, encryptedApiSecret);
                         } else if (StringUtils.isNotBlank(oldProductionApiSecret)) {
                             endpointSecurityProduction
-                                    .put(APIConstants.OAuthConstants.OAUTH_CLIENT_SECRET, oldProductionApiSecret);
+                                    .put(APIConstants.OAuthConstants.OAUTH_CLIENT_SECRET,
+                                            validateMCPServerStoredSecret(cryptoUtil, oldProductionApiSecret,
+                                                    validateMCPServerStoredSecrets));
                         } else {
                             String errorMessage = "Client secret is not provided for production endpoint security";
                             throw new APIManagementException(
@@ -1759,7 +1878,8 @@ public class PublisherCommonUtils {
                         }
 
                         // Process secret custom parameters
-                        encryptSecretCustomParameters(cryptoUtil, oldSandboxCustomParams, customParametersHashMap);
+                        encryptSecretCustomParameters(cryptoUtil, oldSandboxCustomParams, customParametersHashMap,
+                                validateMCPServerStoredSecrets);
 
                         customParametersString = JSONObject.toJSONString(customParametersHashMap);
                     } else if (endpointSecuritySandbox.get(APIConstants.OAuthConstants.OAUTH_CUSTOM_PARAMETERS)
@@ -1773,7 +1893,8 @@ public class PublisherCommonUtils {
                                 (JSONObject) parser.parse(existingCustomParametersString));
 
                         // Process secret custom parameters
-                        encryptSecretCustomParameters(cryptoUtil, oldSandboxCustomParams, customParametersMap);
+                        encryptSecretCustomParameters(cryptoUtil, oldSandboxCustomParams, customParametersMap,
+                                validateMCPServerStoredSecrets);
                         customParametersString = JSONObject.toJSONString(customParametersMap);
                     } else {
                         customParametersString = "{}";
@@ -1781,7 +1902,10 @@ public class PublisherCommonUtils {
                     endpointSecuritySandbox
                             .put(APIConstants.OAuthConstants.OAUTH_CUSTOM_PARAMETERS, customParametersString);
 
-                    if (APIConstants.OAuthConstants.OAUTH.equals(sandboxEndpointType)) {
+                    if (APIConstants.OAuthConstants.OAUTH.equals(sandboxEndpointType) ||
+                            (validateMCPServerStoredSecrets &&
+                                    APIConstants.ENDPOINT_SECURITY_TYPE_OAUTH.equalsIgnoreCase(
+                                            sandboxEndpointType))) {
                         if (endpointSecuritySandbox.get(APIConstants.OAuthConstants.OAUTH_CLIENT_SECRET) != null
                                 && StringUtils.isNotBlank(
                                 endpointSecuritySandbox.get(APIConstants.OAuthConstants.OAUTH_CLIENT_SECRET)
@@ -1793,7 +1917,9 @@ public class PublisherCommonUtils {
                                     .put(APIConstants.OAuthConstants.OAUTH_CLIENT_SECRET, encryptedApiSecret);
                         } else if (StringUtils.isNotBlank(oldSandboxApiSecret)) {
                             endpointSecuritySandbox
-                                    .put(APIConstants.OAuthConstants.OAUTH_CLIENT_SECRET, oldSandboxApiSecret);
+                                    .put(APIConstants.OAuthConstants.OAUTH_CLIENT_SECRET,
+                                            validateMCPServerStoredSecret(cryptoUtil, oldSandboxApiSecret,
+                                                    validateMCPServerStoredSecrets));
                         } else {
                             String errorMessage = "Client secret is not provided for sandbox endpoint security";
                             throw new APIManagementException(
@@ -2140,10 +2266,13 @@ public class PublisherCommonUtils {
      * @param oldCustomParamsObj      A map containing previous custom parameter values, used for fallback if the
      *                                current value is empty.
      * @param customParametersHashMap The current custom parameters to be processed and updated in-place.
+     * @param validateMCPServerStoredSecrets Whether stored MCP server values must be verified before reuse.
      * @throws CryptoException If an error occurs during encryption.
+     * @throws APIManagementException If a stored MCP server value cannot be safely reused.
      */
     private static void encryptSecretCustomParameters(CryptoUtil cryptoUtil, Object oldCustomParamsObj,
-                                                      LinkedHashMap<String, Object> customParametersHashMap)
+                                                       LinkedHashMap<String, Object> customParametersHashMap,
+                                                       boolean validateMCPServerStoredSecrets)
             throws CryptoException, APIManagementException {
         if (customParametersHashMap == null || customParametersHashMap.isEmpty()) {
             return;
@@ -2173,7 +2302,9 @@ public class PublisherCommonUtils {
                             if (oldValueMap.containsKey(APIConstants.OAuthConstants.CUSTOM_PARAMETERS_VALUE)) {
                                 // When an old value is available
                                 String oldValue = oldValueMap.get(APIConstants.OAuthConstants.CUSTOM_PARAMETERS_VALUE);
-                                valueMap.put(APIConstants.OAuthConstants.CUSTOM_PARAMETERS_VALUE, oldValue);
+                                valueMap.put(APIConstants.OAuthConstants.CUSTOM_PARAMETERS_VALUE,
+                                        validateMCPServerStoredSecret(cryptoUtil, oldValue,
+                                                validateMCPServerStoredSecrets));
                                 continue;
                             }
                         }
@@ -2190,6 +2321,24 @@ public class PublisherCommonUtils {
                 throw new APIManagementException(
                         "Error updating custom parameter '" + entry.getKey() + "': required value is missing.");
             }
+        }
+    }
+
+    private static String validateMCPServerStoredSecret(CryptoUtil cryptoUtil, String storedValue,
+                                                        boolean validateMCPServerStoredSecrets)
+            throws CryptoException, APIManagementException {
+
+        if (!validateMCPServerStoredSecrets || StringUtils.isBlank(storedValue)) {
+            return storedValue;
+        }
+        try {
+            cryptoUtil.base64DecodeAndDecrypt(storedValue);
+            return storedValue;
+        } catch (CryptoException e) {
+            String errorMessage = "Unable to validate stored MCP server endpoint security credentials. " +
+                    "Provide the credential again.";
+            throw new APIManagementException(errorMessage, e,
+                    ExceptionCodes.from(ExceptionCodes.INVALID_ENDPOINT_CREDENTIALS, errorMessage));
         }
     }
 
