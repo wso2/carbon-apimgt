@@ -29,3 +29,32 @@ paths:
       responses:
         '200':
           description: OK
+  /order:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - pizzaType
+              properties:
+                pizzaType:
+                  type: string
+                quantity:
+                  type: integer
+      responses:
+        '201':
+          description: Created
+  /order/{orderId}:
+    get:
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
