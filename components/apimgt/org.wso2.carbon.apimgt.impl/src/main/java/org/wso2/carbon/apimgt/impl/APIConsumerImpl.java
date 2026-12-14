@@ -1,12 +1,12 @@
 /*
- *  Copyright (c) 2021, WSO2 Inc. (http://www.wso2.org) All Rights Reserved.
+ * Copyright (c) 2021-2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- *  WSO2 Inc. licenses this file to you under the Apache License,
- *  Version 2.0 (the "License"); you may not use this file except
- *  in compliance with the License.
- *  You may obtain a copy of the License at
+ * Choreo Labs licenses this file to you under the Apache License,
+ * Version 2.0 (the "License"); you may not use this file except
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
- *    http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
@@ -3657,6 +3657,9 @@ public class APIConsumerImpl extends AbstractAPIManager implements APIConsumer {
         String oldTenantDomain = MultitenantUtils.getTenantDomain(oldUserName);
         String newTenantDomain = MultitenantUtils.getTenantDomain(userId);
         if (oldTenantDomain.equals(newTenantDomain)) {
+            if (APIUtil.isApplicationOwnerUserStoreValidationEnabled() && !APIUtil.isUserExist(userId)) {
+                throw new APIManagementException("User " + userId + " doesn't exist in user store");
+            }
             if (!isSubscriberValid(userId)) {
                 RealmService realmService = ServiceReferenceHolder.getInstance().getRealmService();
                 try {
