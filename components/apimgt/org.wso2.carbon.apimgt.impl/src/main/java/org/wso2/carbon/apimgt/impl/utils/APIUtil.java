@@ -13263,13 +13263,13 @@ public final class APIUtil {
                     + ") and matches no host, so it is not applied to remote $ref resolution.");
             return false;
         }
-        APIManagementException ex = new APIManagementException(
-                ExceptionCodes.NETWORK_SECURITY_ACCESS_CONTROL_MISCONFIGURED.getErrorMessage(),
-                ExceptionCodes.NETWORK_SECURITY_ACCESS_CONTROL_MISCONFIGURED);
+        // The exception carries only a generic message, so log the reason here without the stack trace.
         log.error("Network security access control misconfiguration: deny-list entry '" + blockListEntry
                 + "' is not a valid host pattern (" + conversionError + ") and cannot be applied to remote reference "
-                + "resolution.", ex);
-        throw ex;
+                + "resolution.");
+        throw new APIManagementException(
+                ExceptionCodes.NETWORK_SECURITY_ACCESS_CONTROL_MISCONFIGURED.getErrorMessage(),
+                ExceptionCodes.NETWORK_SECURITY_ACCESS_CONTROL_MISCONFIGURED);
     }
 
     /**
@@ -13407,19 +13407,20 @@ public final class APIUtil {
     }
 
     /**
-     * Builds the error raised when the tenant network access-control policy cannot be read or is malformed.
+     * Builds the error raised when the tenant network access-control policy cannot be read or is malformed. The
+     * exception carries only a generic message, so the reason is logged here; the exception itself is left to the
+     * caller to log.
      *
      * @param reason short description of the problem, used in the log message
      * @param cause  the underlying exception, or {@code null}
      * @return an exception with {@code NETWORK_SECURITY_ACCESS_CONTROL_MISCONFIGURED}
      */
     private static APIManagementException buildTenantPolicyMisconfiguredException(String reason, Throwable cause) {
-        APIManagementException ex = new APIManagementException(
+        log.error("Network security access control misconfiguration: the tenant policy could not be applied to "
+                + "remote reference resolution because " + reason + ".", cause);
+        return new APIManagementException(
                 ExceptionCodes.NETWORK_SECURITY_ACCESS_CONTROL_MISCONFIGURED.getErrorMessage(), cause,
                 ExceptionCodes.NETWORK_SECURITY_ACCESS_CONTROL_MISCONFIGURED);
-        log.error("Network security access control misconfiguration: the tenant policy could not be applied to "
-                + "remote reference resolution because " + reason + ".", ex);
-        return ex;
     }
 
     /**
