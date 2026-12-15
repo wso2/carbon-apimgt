@@ -1,7 +1,7 @@
 /*
- * Copyright (c) 2025, WSO2 LLC. (http://www.wso2.com).
+ * Copyright (c) 2025-2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -31,6 +31,8 @@ import org.apache.synapse.MessageContext;
 import org.apache.synapse.SynapseConstants;
 import org.apache.synapse.commons.json.JsonUtil;
 import org.apache.synapse.core.axis2.Axis2MessageContext;
+import org.apache.synapse.transport.passthru.PassThroughConstants;
+import org.apache.synapse.transport.passthru.util.RelayUtils;
 import org.wso2.carbon.apimgt.api.model.APIOperationMapping;
 import org.wso2.carbon.apimgt.api.model.BackendOperation;
 import org.wso2.carbon.apimgt.api.model.BackendOperationMapping;
@@ -547,17 +549,23 @@ public class MCPUtils {
      */
     public static void handleMCPFailure(MessageContext messageContext, McpResponseDto responseDto) {
         removeContentEncoding(messageContext);
+        org.apache.axis2.context.MessageContext axis2MC =
+                ((Axis2MessageContext) messageContext).getAxis2MessageContext();
+        discardUnreadPayload(axis2MC);
         messageContext.setProperty("MCP_ID", null);
         messageContext.setProperty(SynapseConstants.ERROR_MESSAGE, responseDto.getResponse());
         messageContext.setProperty("MCP_ERROR_CODE", responseDto.getStatusCode());
         Mediator sequence = messageContext.getSequence(APIConstants.MCP.MCP_FAILURE_HANDLER);
-        if (sequence != null && !sequence.mediate(messageContext)) {
-            return;
+        try {
+            if (sequence != null && !sequence.mediate(messageContext)) {
+                return;
+            }
+        } catch (RuntimeException e) {
+            // A customised failure sequence must not replace the MCP error with a generic fault
+            log.error("Error while mediating the MCP failure handler sequence", e);
         }
 
-        // Fallback in case failure sequence is not defined
-        org.apache.axis2.context.MessageContext axis2MC =
-                ((Axis2MessageContext) messageContext).getAxis2MessageContext();
+        // Fallback in case failure sequence is not defined or failed
         try {
             JsonUtil.removeJsonPayload(axis2MC);
             JsonUtil.getNewJsonPayload(axis2MC, MCPPayloadGenerator.getErrorResponse(null,
@@ -568,6 +576,26 @@ public class MCPUtils {
             log.warn("Failed to set MCP error JSON payload", e);
         }
         Utils.sendFault(messageContext, toHttpStatusCode(responseDto.getStatusCode()));
+    }
+
+    /**
+     * Drops a backend response body that has not been read yet, because the error response replaces it. Without
+     * this, the first mediator in the failure sequence that needs the body would try to build it, and a body that
+     * cannot be built (for example a JSON body with an unsupported media type) would replace the MCP error with a
+     * generic fault. Draining only the payload pipe leaves the transport headers untouched.
+     *
+     * @param axis2MC axis2 message context of the message being replaced
+     */
+    private static void discardUnreadPayload(org.apache.axis2.context.MessageContext axis2MC) {
+        if (Boolean.TRUE.equals(axis2MC.getProperty(PassThroughConstants.MESSAGE_BUILDER_INVOKED))) {
+            return;
+        }
+        axis2MC.setProperty(PassThroughConstants.MESSAGE_BUILDER_INVOKED, Boolean.TRUE);
+        try {
+            RelayUtils.discardMessage(axis2MC);
+        } catch (AxisFault | RuntimeException e) {
+            log.warn("Failed to discard the unread payload before sending the MCP error", e);
+        }
     }
 
     /**

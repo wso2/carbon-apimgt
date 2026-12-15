@@ -1,7 +1,7 @@
 /*
- * Copyright (c) 2026, WSO2 LLC. (http://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -29,6 +29,7 @@ import org.mockito.Mockito;
 import org.powermock.api.mockito.PowerMockito;
 import org.powermock.core.classloader.annotations.PrepareForTest;
 import org.powermock.modules.junit4.PowerMockRunner;
+import org.wso2.carbon.apimgt.gateway.exception.McpException;
 import org.wso2.carbon.apimgt.gateway.TestUtils;
 
 /**
@@ -108,5 +109,24 @@ public class McpMediatorTest {
     @Test
     public void testSynapseBuildsMessageForInFlow() throws Exception {
         Assert.assertTrue(synapseBuiltMessage("IN"));
+    }
+    /** A text detail (such as the unsupported content type message) reaches the client. */
+    @Test
+    public void testFailureDetailUsesTextData() {
+        McpException e = new McpException(-32600, "Invalid Request", "Unsupported content type, Found: text/plain");
+        Assert.assertEquals("Unsupported content type, Found: text/plain", McpMediator.getFailureDetail(e));
+    }
+
+    /** Wrapped exceptions stay in the log: the client gets the plain error message. */
+    @Test
+    public void testFailureDetailHidesNonTextData() {
+        McpException e = new McpException(-32603, "Internal error", new java.io.IOException("secret path /x/y"));
+        Assert.assertEquals("Internal error", McpMediator.getFailureDetail(e));
+    }
+
+    @Test
+    public void testFailureDetailWithoutData() {
+        Assert.assertEquals("Invalid Request",
+                McpMediator.getFailureDetail(new McpException(-32600, "Invalid Request", null)));
     }
 }

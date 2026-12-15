@@ -1,7 +1,7 @@
 /*
- * Copyright (c) 2025, WSO2 LLC. (http://www.wso2.com).
+ * Copyright (c) 2025-2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -208,7 +208,7 @@ public class McpMediator extends AbstractMediator implements ManagedLifecycle {
             } catch (McpException e) {
                 log.error("Error while handling MCP response", e);
                 MCPUtils.handleMCPFailure(messageContext,
-                        new McpResponseDto(e.getErrorMessage(), e.getErrorCode(), null));
+                        new McpResponseDto(getFailureDetail(e), e.getErrorCode(), null));
                 return false;
             }
         }
@@ -406,6 +406,17 @@ public class McpMediator extends AbstractMediator implements ManagedLifecycle {
                         "Unsupported content type in the response. Expected: application/json, Found: " + contentType);
             }
         }
+    }
+
+    /**
+     * Picks the text sent to the client for a failed MCP response. Only a text detail is passed on; other data (for
+     * example a wrapped exception) stays in the log.
+     *
+     * @param e the failure
+     * @return the text detail if there is one, otherwise the error message
+     */
+    static String getFailureDetail(McpException e) {
+        return e.getData() instanceof String ? (String) e.getData() : e.getErrorMessage();
     }
 
     private boolean isSuccessResponse(int statusCode) {

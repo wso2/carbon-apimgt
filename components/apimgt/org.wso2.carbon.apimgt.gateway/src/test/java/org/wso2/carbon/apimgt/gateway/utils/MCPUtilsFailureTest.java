@@ -1,7 +1,7 @@
 /*
- * Copyright (c) 2026, WSO2 LLC. (http://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -20,9 +20,15 @@ package org.wso2.carbon.apimgt.gateway.utils;
 
 import org.apache.axiom.om.OMAbstractFactory;
 import org.apache.axiom.soap.SOAPFactory;
+import org.apache.axis2.AxisFault;
+import org.apache.axis2.Constants;
 import org.apache.synapse.MessageContext;
+import org.apache.synapse.SynapseException;
+import org.apache.synapse.commons.json.JsonUtil;
 import org.apache.synapse.core.axis2.Axis2MessageContext;
 import org.apache.synapse.mediators.AbstractMediator;
+import org.apache.synapse.transport.passthru.PassThroughConstants;
+import org.apache.synapse.transport.passthru.util.RelayUtils;
 import org.junit.Assert;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -47,7 +53,7 @@ import java.util.TreeMap;
  * with it: clients cannot decode the error and report a network failure with no HTTP status.</p>
  */
 @RunWith(PowerMockRunner.class)
-@PrepareForTest({Utils.class})
+@PrepareForTest({Utils.class, RelayUtils.class})
 public class MCPUtilsFailureTest {
 
     private static final String CONTENT_ENCODING = "Content-Encoding";
@@ -156,6 +162,154 @@ public class MCPUtilsFailureTest {
         // Both failures must still complete through the normal fallback and send the error reply
         PowerMockito.verifyStatic(Utils.class, Mockito.times(2));
         Utils.sendFault(Mockito.any(MessageContext.class), Mockito.eq(500));
+    }
+
+    /** Records whether the backend body was already marked as handled when the failure sequence ran. */
+    private static class BuilderFlagCapturingSequence extends AbstractMediator {
+        private Object seenFlag;
+
+        @Override
+        public boolean mediate(MessageContext messageContext) {
+            seenFlag = ((Axis2MessageContext) messageContext).getAxis2MessageContext()
+                    .getProperty(PassThroughConstants.MESSAGE_BUILDER_INVOKED);
+            return false;
+        }
+    }
+
+    /** An unread backend body is drained and marked as handled before the failure sequence can try to build it. */
+    @Test
+    public void testUnreadPayloadIsDiscardedBeforeFailureSequenceRuns() throws Exception {
+        MessageContext messageContext = newMessageContext(new TreeMap<>(String.CASE_INSENSITIVE_ORDER));
+        org.apache.axis2.context.MessageContext axis2 = ((Axis2MessageContext) messageContext)
+                .getAxis2MessageContext();
+        axis2.removeProperty(PassThroughConstants.MESSAGE_BUILDER_INVOKED);
+        BuilderFlagCapturingSequence sequence = new BuilderFlagCapturingSequence();
+        messageContext.getConfiguration().addSequence(APIConstants.MCP.MCP_FAILURE_HANDLER, wrap(sequence));
+        PowerMockito.mockStatic(RelayUtils.class);
+
+        MCPUtils.handleMCPFailure(messageContext, failure());
+
+        Assert.assertEquals("the failure sequence must see the body as already handled", Boolean.TRUE,
+                sequence.seenFlag);
+        PowerMockito.verifyStatic(RelayUtils.class);
+        RelayUtils.discardMessage(axis2);
+    }
+
+    /** A body that was already built is not drained again. */
+    @Test
+    public void testBuiltPayloadIsNotDiscarded() throws Exception {
+        MessageContext messageContext = newMessageContext(new TreeMap<>(String.CASE_INSENSITIVE_ORDER));
+        org.apache.axis2.context.MessageContext axis2 = ((Axis2MessageContext) messageContext)
+                .getAxis2MessageContext();
+        axis2.setProperty(PassThroughConstants.MESSAGE_BUILDER_INVOKED, Boolean.TRUE);
+        messageContext.getConfiguration().addSequence(APIConstants.MCP.MCP_FAILURE_HANDLER,
+                wrap(new BuilderFlagCapturingSequence()));
+        PowerMockito.mockStatic(RelayUtils.class);
+
+        MCPUtils.handleMCPFailure(messageContext, failure());
+
+        PowerMockito.verifyStatic(RelayUtils.class, Mockito.never());
+        RelayUtils.discardMessage(Mockito.any(org.apache.axis2.context.MessageContext.class));
+    }
+
+    /** Draining only touches the payload pipe: the other transport headers stay as they were. */
+    @Test
+    public void testDiscardingPayloadLeavesOtherHeadersAlone() throws Exception {
+        Map<String, Object> headers = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        headers.put(CONTENT_ENCODING, "br");
+        headers.put("X-Backend", "kept");
+        MessageContext messageContext = newMessageContext(headers);
+        HeaderCapturingSequence sequence = new HeaderCapturingSequence();
+        messageContext.getConfiguration().addSequence(APIConstants.MCP.MCP_FAILURE_HANDLER, wrap(sequence));
+        PowerMockito.mockStatic(RelayUtils.class);
+
+        MCPUtils.handleMCPFailure(messageContext, failure());
+
+        Assert.assertFalse(sequence.seenHeaders.containsKey(CONTENT_ENCODING));
+        Assert.assertEquals("kept", sequence.seenHeaders.get("X-Backend"));
+    }
+
+    /** If draining the body fails, the MCP error is still sent. */
+    @Test
+    public void testFailureToDiscardPayloadStillSendsError() throws Exception {
+        MessageContext messageContext = newMessageContext(new TreeMap<>(String.CASE_INSENSITIVE_ORDER));
+        PowerMockito.mockStatic(RelayUtils.class);
+        PowerMockito.doThrow(new AxisFault("pipe error")).when(RelayUtils.class);
+        RelayUtils.discardMessage(Mockito.any(org.apache.axis2.context.MessageContext.class));
+        PowerMockito.mockStatic(Utils.class);
+
+        MCPUtils.handleMCPFailure(messageContext, failure());
+
+        assertJsonErrorWritten(messageContext);
+        PowerMockito.verifyStatic(Utils.class);
+        Utils.sendFault(messageContext, 500);
+    }
+
+    /** A failure sequence that throws must not replace the MCP error with a generic fault. */
+    @Test
+    public void testThrowingFailureSequenceFallsBackToJavaError() throws Exception {
+        MessageContext messageContext = newMessageContext(new TreeMap<>(String.CASE_INSENSITIVE_ORDER));
+        AbstractMediator failing = new AbstractMediator() {
+            @Override
+            public boolean mediate(MessageContext ctx) {
+                throw new SynapseException("custom failure sequence broke");
+            }
+        };
+        messageContext.getConfiguration().addSequence(APIConstants.MCP.MCP_FAILURE_HANDLER, wrap(failing));
+        PowerMockito.mockStatic(RelayUtils.class);
+        PowerMockito.mockStatic(Utils.class);
+
+        MCPUtils.handleMCPFailure(messageContext, failure());
+
+        assertJsonErrorWritten(messageContext);
+        PowerMockito.verifyStatic(Utils.class);
+        Utils.sendFault(messageContext, 500);
+    }
+
+    /** Any runtime exception from a custom failure sequence is handled the same way, not only SynapseException. */
+    @Test
+    public void testRuntimeExceptionFromFailureSequenceFallsBackToJavaError() throws Exception {
+        MessageContext messageContext = newMessageContext(new TreeMap<>(String.CASE_INSENSITIVE_ORDER));
+        AbstractMediator failing = new AbstractMediator() {
+            @Override
+            public boolean mediate(MessageContext ctx) {
+                throw new IllegalStateException("custom failure sequence broke");
+            }
+        };
+        messageContext.getConfiguration().addSequence(APIConstants.MCP.MCP_FAILURE_HANDLER, wrap(failing));
+        PowerMockito.mockStatic(RelayUtils.class);
+        PowerMockito.mockStatic(Utils.class);
+
+        MCPUtils.handleMCPFailure(messageContext, failure());
+
+        assertJsonErrorWritten(messageContext);
+        PowerMockito.verifyStatic(Utils.class);
+        Utils.sendFault(messageContext, 500);
+    }
+
+    /** A runtime exception while draining the body must not stop the MCP error from being sent. */
+    @Test
+    public void testRuntimeExceptionWhileDiscardingStillSendsError() throws Exception {
+        MessageContext messageContext = newMessageContext(new TreeMap<>(String.CASE_INSENSITIVE_ORDER));
+        PowerMockito.mockStatic(RelayUtils.class);
+        PowerMockito.doThrow(new IllegalStateException("pipe closed")).when(RelayUtils.class);
+        RelayUtils.discardMessage(Mockito.any(org.apache.axis2.context.MessageContext.class));
+        PowerMockito.mockStatic(Utils.class);
+
+        MCPUtils.handleMCPFailure(messageContext, failure());
+
+        assertJsonErrorWritten(messageContext);
+        PowerMockito.verifyStatic(Utils.class);
+        Utils.sendFault(messageContext, 500);
+    }
+
+    private static void assertJsonErrorWritten(MessageContext messageContext) {
+        org.apache.axis2.context.MessageContext axis2 = ((Axis2MessageContext) messageContext)
+                .getAxis2MessageContext();
+        Assert.assertEquals(APIConstants.APPLICATION_JSON_MEDIA_TYPE,
+                axis2.getProperty(Constants.Configuration.CONTENT_TYPE));
+        Assert.assertTrue("the error payload must be written", JsonUtil.hasAJsonPayload(axis2));
+        Assert.assertTrue(JsonUtil.jsonPayloadToString(axis2).contains("MCP Failure"));
     }
 
     private static org.apache.synapse.mediators.base.SequenceMediator wrap(AbstractMediator mediator) {
