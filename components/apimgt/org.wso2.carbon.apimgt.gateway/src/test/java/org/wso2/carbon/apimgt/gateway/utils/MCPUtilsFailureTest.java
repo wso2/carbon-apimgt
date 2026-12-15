@@ -303,6 +303,46 @@ public class MCPUtilsFailureTest {
         Utils.sendFault(messageContext, 500);
     }
 
+    /** A failure sequence that sets the "no entity body" flag and then throws must not leave the error body unsent. */
+    @Test
+    public void testNoEntityBodyFlagClearedWhenFailureSequenceThrows() throws Exception {
+        MessageContext messageContext = newMessageContext(new TreeMap<>(String.CASE_INSENSITIVE_ORDER));
+        AbstractMediator failing = new AbstractMediator() {
+            @Override
+            public boolean mediate(MessageContext ctx) {
+                ((Axis2MessageContext) ctx).getAxis2MessageContext().setProperty(APIConstants.NO_ENTITY_BODY,
+                        Boolean.TRUE);
+                throw new SynapseException("custom failure sequence broke");
+            }
+        };
+        messageContext.getConfiguration().addSequence(APIConstants.MCP.MCP_FAILURE_HANDLER, wrap(failing));
+        PowerMockito.mockStatic(RelayUtils.class);
+        PowerMockito.mockStatic(Utils.class);
+
+        MCPUtils.handleMCPFailure(messageContext, failure());
+
+        org.apache.axis2.context.MessageContext axis2 = ((Axis2MessageContext) messageContext)
+                .getAxis2MessageContext();
+        Assert.assertNull("the sender would skip the error body", axis2.getProperty(APIConstants.NO_ENTITY_BODY));
+        assertJsonErrorWritten(messageContext);
+    }
+
+    /** With no failure sequence, an empty backend response (flag set) must not make the error reply empty. */
+    @Test
+    public void testNoEntityBodyFlagClearedOnFallbackWithoutSequence() throws Exception {
+        MessageContext messageContext = newMessageContext(new TreeMap<>(String.CASE_INSENSITIVE_ORDER));
+        ((Axis2MessageContext) messageContext).getAxis2MessageContext()
+                .setProperty(APIConstants.NO_ENTITY_BODY, Boolean.TRUE);
+        PowerMockito.mockStatic(RelayUtils.class);
+        PowerMockito.mockStatic(Utils.class);
+
+        MCPUtils.handleMCPFailure(messageContext, failure());
+
+        Assert.assertNull(((Axis2MessageContext) messageContext).getAxis2MessageContext()
+                .getProperty(APIConstants.NO_ENTITY_BODY));
+        assertJsonErrorWritten(messageContext);
+    }
+
     private static void assertJsonErrorWritten(MessageContext messageContext) {
         org.apache.axis2.context.MessageContext axis2 = ((Axis2MessageContext) messageContext)
                 .getAxis2MessageContext();

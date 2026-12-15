@@ -565,7 +565,9 @@ public class MCPUtils {
             log.error("Error while mediating the MCP failure handler sequence", e);
         }
 
-        // Fallback in case failure sequence is not defined or failed
+        // Fallback in case failure sequence is not defined or failed. It always writes a body, so a leftover
+        // "no entity body" flag (for example from an empty backend response) must not make the sender skip it.
+        axis2MC.removeProperty(APIConstants.NO_ENTITY_BODY);
         try {
             JsonUtil.removeJsonPayload(axis2MC);
             JsonUtil.getNewJsonPayload(axis2MC, MCPPayloadGenerator.getErrorResponse(null,
