@@ -72,8 +72,8 @@ public class DistributedCountAttributeAggregator extends AttributeAggregator {
     private final AtomicBoolean live = new AtomicBoolean(false);
     private final Object kvStoreLock = new Object();
 
-    // Track the error logging status of syncing with key-value store
-    private final AtomicLong lastErrorLogTimestamp = new AtomicLong(0L);
+    // Track the error logging status of syncing with key-value store (shared by all keys)
+    private static final AtomicLong lastErrorLogTimestamp = new AtomicLong(0L);
     private static final long ERROR_LOG_INTERVAL_MS = 30000L; // 30 seconds
 
     // Distributed throttling configs
@@ -208,7 +208,7 @@ public class DistributedCountAttributeAggregator extends AttributeAggregator {
                 writeCounterValue("0");
             }
         } catch (Exception e) {
-            log.error("Error initializing from key-value store for key " + key, e);
+            logRateLimited("Error initializing from key-value store for key " + key, e, false);
             localCounter.set(0L);
         }
     }
@@ -859,8 +859,8 @@ public class DistributedCountAttributeAggregator extends AttributeAggregator {
                     seedRedis = true;
                 }
             } catch (KeyValueStoreException | NumberFormatException e) {
-                log.error("Error reading from key-value store during restoreState for key "
-                        + key + ". Starting fresh at 0.", e);
+                logRateLimited("Error reading from key-value store during restoreState for key "
+                        + key + ". Starting fresh at 0.", e, false);
             }
         }
 
@@ -883,7 +883,7 @@ public class DistributedCountAttributeAggregator extends AttributeAggregator {
             try {
                 writeCounterValue("0");
             } catch (KeyValueStoreException e) {
-                log.error("Error seeding key-value store with 0 during restoreState for key " + key, e);
+                logRateLimited("Error seeding key-value store with 0 during restoreState for key " + key, e, false);
             }
         }
     }
