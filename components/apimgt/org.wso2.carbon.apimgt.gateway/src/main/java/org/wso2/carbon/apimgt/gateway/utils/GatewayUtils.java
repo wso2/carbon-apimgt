@@ -255,16 +255,15 @@ public class GatewayUtils {
             }
             String[] queryParams = queryString.split("&");
             Map<String, String> queryParamsMap = new HashMap<String, String>();
-            String[] queryParamArray;
-            String queryParamName, queryParamValue = "";
             for (String queryParam : queryParams) {
-                queryParamArray = queryParam.split("=");
-                if (queryParamArray.length == 2) {
-                    queryParamName = queryParamArray[0];
-                    queryParamValue = queryParamArray[1];
-                } else {
-                    queryParamName = queryParamArray[0];
+                if (queryParam.isEmpty()) {
+                    continue;
                 }
+                // Split on the first '=' only, so values that contain '=' (for example Base64) are kept whole,
+                // and give a parameter without a value an empty value instead of the previous parameter's value.
+                String[] queryParamArray = queryParam.split("=", 2);
+                String queryParamName = queryParamArray[0];
+                String queryParamValue = queryParamArray.length == 2 ? queryParamArray[1] : "";
                 queryParamsMap.put(queryParamName, queryParamValue);
             }
 
