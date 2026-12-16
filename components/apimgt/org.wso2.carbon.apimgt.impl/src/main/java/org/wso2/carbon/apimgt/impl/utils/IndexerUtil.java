@@ -44,12 +44,22 @@ import java.util.Arrays;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Utility class for Indexers.
  */
 public class IndexerUtil {
     private static final Log log = LogFactory.getLog(IndexerUtil.class);
+
+    /**
+     * Matches a resource stored in an API's registry directory under a provider prefixed file name, such as a GraphQL
+     * schema or a WSDL: {@code .../provider/{provider}/{name}/{version}/{provider}--{name}{version}.graphql}.
+     * Group 1 is the API's directory.
+     */
+    private static final Pattern PROVIDER_PREFIXED_RESOURCE_PATTERN = Pattern.compile(
+            "^(.*/provider/(.+)/[^/]+/[^/]+/)\\2" + APIConstants.GRAPHQL_SCHEMA_PROVIDER_SEPERATOR + "[^/]+$");
 
     /**
      * Method to fetch API details for a given resource.
@@ -63,9 +73,7 @@ public class IndexerUtil {
     public static void fetchRequiredDetailsFromAssociatedAPI(Registry registry, Resource resource,
                                                              Map<String, List<String>> fields)
             throws RegistryException, APIManagementException {
-        String resourceFilePath = resource.getPath();
-        String apiPath = resourceFilePath.substring(0, resourceFilePath.lastIndexOf('/') + 1)
-                + APIConstants.API_KEY;
+        String apiPath = getAssociatedAPIPath(resource.getPath());
         if (registry.resourceExists(apiPath)) {
             Resource apiResource = registry.get(apiPath);
             GenericArtifactManager apiArtifactManager = APIUtil.getArtifactManager(registry, APIConstants.API_KEY);
@@ -79,6 +87,25 @@ public class IndexerUtil {
         }
     }
 
+    /**
+     * Returns the registry path of the API artifact that a definition resource (OpenAPI, AsyncAPI, GraphQL schema or
+     * WSDL) belongs to. The resource is stored in the API's directory, so the API artifact is that directory's
+     * {@code api} resource.
+     * <p>
+     * GraphQL schemas and WSDLs are named {@code {provider}--{name}{version}.ext}. The provider of a secondary user
+     * store user contains a '/' (for example {@code WSO2.COM/publisher-AT-gmail.com}), which adds a directory level to
+     * the resource path, so the provider is removed from the file name instead of cutting at the last '/'.
+     *
+     * @param resourceFilePath registry path of the definition resource
+     * @return registry path of the associated API artifact
+     */
+    static String getAssociatedAPIPath(String resourceFilePath) {
+        Matcher matcher = PROVIDER_PREFIXED_RESOURCE_PATTERN.matcher(resourceFilePath);
+        if (matcher.matches()) {
+            return matcher.group(1) + APIConstants.API_KEY;
+        }
+        return resourceFilePath.substring(0, resourceFilePath.lastIndexOf('/') + 1) + APIConstants.API_KEY;
+    }
 
     /**
      * This method can be used to filter out the json values, excluding keys from the json files
