@@ -72,7 +72,7 @@ public class SolaceSubscriptionsNotifier extends SubscriptionsNotifier {
                     if (APIConstants.EventType.SUBSCRIPTIONS_CREATE.name().equals(event.getType())) {
                         createAccessRequest(subscriptionEvent, asyncApiDefinition, apiConsumer);
                     } else if (APIConstants.EventType.SUBSCRIPTIONS_DELETE.name().equals(event.getType())) {
-                        deleteAccessRequest(subscriptionEvent, asyncApiDefinition, apiConsumer);
+                        deleteAccessRequest(subscriptionEvent, asyncApiDefinition);
                     }
                 }
             }
@@ -125,15 +125,18 @@ public class SolaceSubscriptionsNotifier extends SubscriptionsNotifier {
         }
     }
 
-    private void deleteAccessRequest(SubscriptionEvent subscriptionEvent, String asyncApiDefinitionString,
-            APIConsumer apiConsumer) throws APIManagementException, JsonSyntaxException {
+    private void deleteAccessRequest(SubscriptionEvent subscriptionEvent, String asyncApiDefinitionString)
+            throws APIManagementException, JsonSyntaxException {
         JsonObject asyncApiDefinition = new JsonParser().parse(asyncApiDefinitionString).getAsJsonObject();
         JsonObject infoObject = asyncApiDefinition.getAsJsonObject(INFO_OBJECT_KEY);
         String eventApiProductId = infoObject.get(EVENT_API_PRODUCT_ID).getAsString();
 
-        Application wso2ApimDevPortalApplication = apiConsumer.getApplicationByUUID(
-                subscriptionEvent.getApplicationUUID());
-        String appRegistrationId = wso2ApimDevPortalApplication.getUUID();
+        /*
+         The Solace app registration ID is the UUID of the DevPortal application. Take it from the event instead of
+         looking the application up, because when an application is deleted, its subscription deletion events are
+         sent after the application has already been removed, so the lookup returns null.
+         */
+        String appRegistrationId = subscriptionEvent.getApplicationUUID();
         SolaceV2ApiHolder.getInstance().deleteAccessRequest(appRegistrationId, eventApiProductId);
     }
 
