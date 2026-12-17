@@ -90,6 +90,9 @@ public class JedisKeyValueStoreClient implements KeyValueStoreClient {
                 poolConfig.setTestOnBorrow(distributedConfig.isTestOnBorrow());
                 poolConfig.setTestOnReturn(distributedConfig.isTestOnReturn());
                 poolConfig.setTestWhileIdle(distributedConfig.isTestWhileIdle());
+                poolConfig.setMinEvictableIdleTimeMillis(distributedConfig.getMinEvictableIdleTimeMillis());
+                poolConfig.setTimeBetweenEvictionRunsMillis(distributedConfig.getTimeBetweenEvictionRunsMillis());
+                poolConfig.setNumTestsPerEvictionRun(distributedConfig.getNumTestsPerEvictionRun());
 
             } else {
                 RedisConfig redisConfig = ServiceReferenceHolder.getInstance()
@@ -114,6 +117,9 @@ public class JedisKeyValueStoreClient implements KeyValueStoreClient {
                     poolConfig.setTestOnBorrow(redisConfig.isTestOnBorrow());
                     poolConfig.setTestOnReturn(redisConfig.isTestOnReturn());
                     poolConfig.setTestWhileIdle(redisConfig.isTestWhileIdle());
+                    poolConfig.setMinEvictableIdleTimeMillis(redisConfig.getMinEvictableIdleTimeMillis());
+                    poolConfig.setTimeBetweenEvictionRunsMillis(redisConfig.getTimeBetweenEvictionRunsMillis());
+                    poolConfig.setNumTestsPerEvictionRun(redisConfig.getNumTestsPerEvictionRun());
                     poolConfig.setMaxWaitMillis(redisConfig.getMaxWaitMillis());
                 }
                 else {
