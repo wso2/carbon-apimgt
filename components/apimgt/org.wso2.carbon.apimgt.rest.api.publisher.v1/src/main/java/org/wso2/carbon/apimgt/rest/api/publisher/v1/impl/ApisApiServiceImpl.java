@@ -94,6 +94,7 @@ import org.wso2.carbon.apimgt.spec.parser.definitions.OASParserUtil;
 import org.wso2.carbon.context.PrivilegedCarbonContext;
 import org.wso2.carbon.core.util.CryptoException;
 import org.wso2.carbon.core.util.CryptoUtil;
+import software.amazon.awssdk.awscore.exception.AwsServiceException;
 import software.amazon.awssdk.core.exception.SdkClientException;
 
 import javax.ws.rs.core.MediaType;
@@ -1198,6 +1199,15 @@ public class ApisApiServiceImpl implements ApisApiService {
                 log.error("Unable to access Lambda functions under the given access method of API : " + apiId, e);
                 return Response.serverError().entity(arns.toString()).build();
             }
+        } catch (AwsServiceException e) {
+            // AWS rejected the request, for example because the access key, secret key or role is invalid or lacks
+            // permission to list functions.
+            arns.put("error", "Unable to access Lambda functions under the given access method. AWS returned: "
+                    + (e.awsErrorDetails() != null ? e.awsErrorDetails().errorMessage() : e.getMessage()));
+            log.error("AWS rejected the request to list Lambda functions for API : " + apiId, e);
+            Response.Status status = e.statusCode() >= 400 && e.statusCode() < 500 ?
+                    Response.Status.BAD_REQUEST : Response.Status.INTERNAL_SERVER_ERROR;
+            return Response.status(status).entity(arns.toString()).build();
         } catch (ParseException e) {
             String errorMessage = "Error while parsing endpoint config of the API: " + apiId;
             RestApiUtil.handleInternalServerError(errorMessage, e, log);
