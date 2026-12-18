@@ -84,7 +84,7 @@ public class RevokedJWTDataHolder {
             log.debug("Adding internal revoked JWT client Id, revocation time pair to the " + "revoked map :"
                     + consumerKey + " , revocationTime:" + revocationTime);
         }
-        revokedConsumerKeyMap.put(consumerKey, revocationTime);
+        revokedConsumerKeyMap.merge(consumerKey, revocationTime, Math::max);
     }
 
     public boolean isRevokedConsumerKeyExists(String consumerKey, Long jwtGeneratedTimestamp) {
@@ -105,7 +105,7 @@ public class RevokedJWTDataHolder {
             log.debug("Adding internal revoked JWT client Id, revocation time pair to the revoked app only map :"
                     + consumerKey + " , revocationTime:" + revocationTime);
         }
-        revokedSubjectEntityAppMap.put(consumerKey, revocationTime);
+        revokedSubjectEntityAppMap.merge(consumerKey, revocationTime, Math::max);
     }
 
     public boolean isRevokedSubjectEntityConsumerAppExists(String consumerKey, Long jwtGeneratedTimestamp) {
@@ -126,7 +126,7 @@ public class RevokedJWTDataHolder {
             log.debug("Adding internal revoked JWT user id, revocation time value pair to the revoked map :"
                     + userUUID + " , revocationTime: " + revocationTime);
         }
-        revokedSubjectEntityUserMap.put(userUUID, revocationTime);
+        revokedSubjectEntityUserMap.merge(userUUID, revocationTime, Math::max);
     }
 
     public boolean isRevokedSubjectEntityUserExists(String user, Long jwtGeneratedTimestamp) {

@@ -40,6 +40,7 @@ import org.wso2.andes.client.message.JMSTextMessage;
 import org.wso2.carbon.apimgt.impl.APIManagerConfiguration;
 import org.wso2.carbon.apimgt.impl.dto.EventHubConfigurationDto;
 import org.wso2.carbon.apimgt.gateway.internal.ServiceReferenceHolder;
+import org.wso2.carbon.apimgt.gateway.webhooks.WebhooksDataHolder;
 import org.wso2.carbon.apimgt.impl.dto.GatewayArtifactSynchronizerProperties;
 import org.wso2.carbon.apimgt.impl.gatewayartifactsynchronizer.ArtifactRetriever;
 
@@ -47,7 +48,8 @@ import org.wso2.carbon.apimgt.impl.gatewayartifactsynchronizer.ArtifactRetriever
  * Unit test cases related GatewayJMSMessageListener
  */
 @RunWith(PowerMockRunner.class)
-@PrepareForTest({ServiceReferenceHolder.class, DeploymentStatusNotifier.class, GatewayNotifier.class})
+@PrepareForTest({ServiceReferenceHolder.class, DeploymentStatusNotifier.class, GatewayNotifier.class,
+        WebhooksDataHolder.class})
 public class GatewayJMSMessageListenerTest {
 
     private GatewayJMSMessageListener gatewayJMSMessageListener;
@@ -99,6 +101,15 @@ public class GatewayJMSMessageListenerTest {
         PowerMockito.when(serviceReferenceHolder.getKeyManagerDataService()).thenReturn(keyManagerDataService);
         gatewayJMSMessageListener.onMessage(textMessage);
         assertTrue(keyManagerDataService.isSubscriptionPolicyUpdated());
+    }
+
+    @Test
+    public void testWebhooksSubscriptionsRefreshedOnReconnect() {
+        PowerMockito.mockStatic(WebhooksDataHolder.class);
+        WebhooksDataHolder webhooksDataHolder = Mockito.mock(WebhooksDataHolder.class);
+        PowerMockito.when(WebhooksDataHolder.getInstance()).thenReturn(webhooksDataHolder);
+        new GatewayJMSMessageListener(false, true).onReconnect();
+        Mockito.verify(webhooksDataHolder).refreshTenantSubscriptionStores();
     }
 
 }
