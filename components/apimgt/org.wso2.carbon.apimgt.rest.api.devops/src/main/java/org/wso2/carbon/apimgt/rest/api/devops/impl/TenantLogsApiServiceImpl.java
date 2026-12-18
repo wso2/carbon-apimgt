@@ -19,11 +19,19 @@
  */
 package org.wso2.carbon.apimgt.rest.api.devops.impl;
 
+import org.apache.commons.logging.Log;
+import org.apache.commons.logging.LogFactory;
 import org.apache.cxf.jaxrs.ext.MessageContext;
+import org.json.simple.JSONObject;
 import org.wso2.carbon.apimgt.api.APIManagementException;
 import org.wso2.carbon.apimgt.api.ExceptionCodes;
+import org.wso2.carbon.apimgt.api.model.APIInfo;
 import org.wso2.carbon.apimgt.devops.impl.logging.APILoggingImpl;
+import org.wso2.carbon.apimgt.impl.APIConstants;
+import org.wso2.carbon.apimgt.impl.dao.ApiMgtDAO;
 import org.wso2.carbon.apimgt.impl.dto.APILogInfoDTO;
+import org.wso2.carbon.apimgt.impl.utils.APIUtil;
+import org.wso2.carbon.apimgt.rest.api.common.RestApiCommonUtil;
 import org.wso2.carbon.apimgt.rest.api.devops.DevopsAPIUtils;
 import org.wso2.carbon.apimgt.rest.api.devops.TenantLogsApiService;
 import org.wso2.carbon.apimgt.rest.api.devops.dto.LoggingApiInputDTO;
@@ -36,6 +44,8 @@ import javax.ws.rs.core.Response;
  * Devops API implementation.
  */
 public class TenantLogsApiServiceImpl implements TenantLogsApiService {
+
+    private static final Log log = LogFactory.getLog(TenantLogsApiServiceImpl.class);
 
     public Response tenantLogsTenantApisApiIdGet(String tenant, String apiId, MessageContext messageContext)
             throws APIManagementException {
@@ -50,8 +60,11 @@ public class TenantLogsApiServiceImpl implements TenantLogsApiService {
         if (apiId != null) {
             if (DevopsAPIUtils.validateLogLevel(loggingApiInputDTO.getLogLevel())) {
                 APILoggingImpl apiLoggingImpl = new APILoggingImpl();
-                apiLoggingImpl.addUpdateAPILogger(tenant, apiId, loggingApiInputDTO.getLogLevel().toUpperCase(),
+                String logLevel = loggingApiInputDTO.getLogLevel().toUpperCase();
+                apiLoggingImpl.addUpdateAPILogger(tenant, apiId, logLevel,
                         loggingApiInputDTO.getResourceMethod(),loggingApiInputDTO.getResourcePath());
+                logAPILogLevelChange(tenant, apiId, logLevel, loggingApiInputDTO.getResourceMethod(),
+                        loggingApiInputDTO.getResourcePath());
                 return Response.ok().entity(loggingApiInputDTO).build();
             } else {
                 throw new APIManagementException("The input log level is incorrect: Input log level : " +
@@ -70,5 +83,33 @@ public class TenantLogsApiServiceImpl implements TenantLogsApiService {
         List<APILogInfoDTO> apiLogInfoDTOList = apiLoggingImpl.getAPILoggerList(tenant, logLevel);
         LoggingApiOutputListDTO loggingApiOutputListDTO = DevopsAPIUtils.getLoggingAPIList(apiLogInfoDTOList);
         return Response.ok().entity(loggingApiOutputListDTO).build();
+    }
+
+    /**
+     * Writes an audit log entry for a successful per-API (or per-resource) log level change.
+     * The log level is already updated at this point, so a failure here must not fail the request.
+     */
+    private void logAPILogLevelChange(String tenant, String apiId, String logLevel, String resourceMethod,
+                                      String resourcePath) {
+        JSONObject logObject = new JSONObject();
+        logObject.put(APIConstants.AuditLogConstants.API_ID, apiId);
+        try {
+            APIInfo apiInfo = ApiMgtDAO.getInstance().getAPIInfoByUUID(apiId);
+            if (apiInfo != null) {
+                logObject.put(APIConstants.AuditLogConstants.NAME, apiInfo.getName());
+                logObject.put(APIConstants.AuditLogConstants.VERSION, apiInfo.getVersion());
+                logObject.put(APIConstants.AuditLogConstants.CONTEXT, apiInfo.getContext());
+            }
+        } catch (APIManagementException e) {
+            log.warn("Error while retrieving API details for the log level change audit log of API: " + apiId, e);
+        }
+        logObject.put(APIConstants.AuditLogConstants.API_ORGANIZATION, tenant);
+        logObject.put(APIConstants.AuditLogConstants.API_LOG_LEVEL, logLevel);
+        if (resourceMethod != null && resourcePath != null) {
+            logObject.put(APIConstants.AuditLogConstants.API_RESOURCE_METHOD, resourceMethod.toUpperCase());
+            logObject.put(APIConstants.AuditLogConstants.API_RESOURCE_PATH, resourcePath);
+        }
+        APIUtil.logAuditMessage(APIConstants.AuditLogConstants.API, logObject.toString(),
+                APIConstants.AuditLogConstants.LOG_LEVEL_CHANGED, RestApiCommonUtil.getLoggedInUsername());
     }
 }
