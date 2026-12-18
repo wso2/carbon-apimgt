@@ -4111,6 +4111,8 @@ public final class APIConstants {
         public static final int MAX_COMBINED_HOST_PATTERNS = 64;
         // Host patterns longer than the longest valid host name are not combined.
         public static final int MAX_HOST_PATTERN_LENGTH = 253;
+        // Compiled host patterns kept for reuse; the cache is cleared when it reaches this size.
+        public static final int MAX_CACHED_HOST_PATTERNS = 1024;
 
         // Tenant config JSON keys (under "NetworkSecurityAccessControl" in tenant-conf.json)
         public static final String TENANT_CONFIG_KEY = "NetworkSecurityAccessControl";
