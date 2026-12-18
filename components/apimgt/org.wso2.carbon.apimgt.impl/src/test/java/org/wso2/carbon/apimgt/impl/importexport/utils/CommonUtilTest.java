@@ -22,8 +22,11 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.Assert;
 import org.junit.Test;
+import org.wso2.carbon.apimgt.api.model.APIIdentifier;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.error.YAMLException;
+
+import java.io.File;
 
 public class CommonUtilTest {
 
@@ -117,5 +120,25 @@ public class CommonUtilTest {
     public void testYamlToJsonRejectsMalformedYaml() throws Exception {
 
         CommonUtil.yamlToJson("version: 2024-01-01\n  - broken: [\n");
+    }
+
+    @Test
+    public void testTempDirectoryOfIdentifierHasRandomSuffix() throws Exception {
+
+        APIIdentifier identifier = new APIIdentifier("admin", "PizzaShack", "1.0.0");
+        File first = CommonUtil.createTempDirectory(identifier);
+        File second = CommonUtil.createTempDirectory(identifier);
+        try {
+            Assert.assertTrue(first.isDirectory());
+            Assert.assertTrue(second.isDirectory());
+            Assert.assertTrue(first.getName().startsWith(identifier.toString() + "-"));
+            // a random component keeps the staging directory name from being predictable
+            Assert.assertNotEquals(first.getAbsolutePath(), second.getAbsolutePath());
+            Assert.assertEquals(new File(System.getProperty("java.io.tmpdir")).getCanonicalPath(),
+                    first.getParentFile().getCanonicalPath());
+        } finally {
+            first.delete();
+            second.delete();
+        }
     }
 }
