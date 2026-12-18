@@ -1,12 +1,12 @@
 /*
- * Copyright (c) 2019 WSO2 Inc. (http://www.wso2.org) All Rights Reserved.
+ * Copyright (c) 2019-2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 Inc. licenses this file to you under the Apache License,
+ * Choreo Labs licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
  *
- *   http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
@@ -3539,19 +3539,8 @@ public class ApisApiServiceImpl implements ApisApiService {
             String organization = RestApiUtil.getValidatedOrganization(messageContext);
             Object wsdlEndpointConfig = additionalPropertiesAPI.getEndpointConfig();
             if (wsdlEndpointConfig instanceof Map) {
-                String tenantDomain = RestApiCommonUtil.getLoggedInUserTenantDomain();
-                org.json.JSONObject endpointConfigObj = new org.json.JSONObject((Map) wsdlEndpointConfig);
-                if (!APIConstants.ENDPOINT_TYPE_DEFAULT.equalsIgnoreCase(
-                        endpointConfigObj.optString(APIConstants.API_ENDPOINT_CONFIG_PROTOCOL_TYPE))) {
-                    ArrayList<String> endpoints = new ArrayList<>();
-                    APIUtil.extractURLsFromEndpointConfig(endpointConfigObj, APIConstants.API_DATA_PRODUCTION_ENDPOINTS, endpoints);
-                    APIUtil.extractURLsFromEndpointConfig(endpointConfigObj, APIConstants.API_DATA_SANDBOX_ENDPOINTS, endpoints);
-                    APIUtil.extractURLsFromEndpointConfig(endpointConfigObj, APIConstants.ENDPOINT_PRODUCTION_FAILOVERS, endpoints);
-                    APIUtil.extractURLsFromEndpointConfig(endpointConfigObj, APIConstants.ENDPOINT_SANDBOX_FAILOVERS, endpoints);
-                    for (String endpoint : endpoints) {
-                        APIUtil.validateRemoteURL(endpoint, tenantDomain);
-                    }
-                }
+                APIUtil.validateEndpointConfigURLs((Map) wsdlEndpointConfig,
+                        RestApiCommonUtil.getLoggedInUserTenantDomain());
             }
             API apiToAdd = PublisherCommonUtils
                     .prepareToCreateAPIByDTO(new APIDTOTypeWrapper(additionalPropertiesAPI), RestApiCommonUtil.getLoggedInUserProvider(),
@@ -4044,22 +4033,8 @@ public class ApisApiServiceImpl implements ApisApiService {
                 additionalPropertiesAPI = new ObjectMapper().readValue(additionalProperties, APIDTO.class);
                 Object rawEndpointConfig = additionalPropertiesAPI.getEndpointConfig();
                 if (rawEndpointConfig instanceof Map) {
-                    org.json.JSONObject endpointConfigObj = new org.json.JSONObject((Map) rawEndpointConfig);
-                    if (!APIConstants.ENDPOINT_TYPE_DEFAULT.equalsIgnoreCase(
-                            endpointConfigObj.optString(APIConstants.API_ENDPOINT_CONFIG_PROTOCOL_TYPE))) {
-                        ArrayList<String> endpointURLs = new ArrayList<>();
-                        APIUtil.extractURLsFromEndpointConfig(endpointConfigObj,
-                                APIConstants.API_DATA_PRODUCTION_ENDPOINTS, endpointURLs);
-                        APIUtil.extractURLsFromEndpointConfig(endpointConfigObj,
-                                APIConstants.API_DATA_SANDBOX_ENDPOINTS, endpointURLs);
-                        APIUtil.extractURLsFromEndpointConfig(endpointConfigObj,
-                                APIConstants.ENDPOINT_PRODUCTION_FAILOVERS, endpointURLs);
-                        APIUtil.extractURLsFromEndpointConfig(endpointConfigObj,
-                                APIConstants.ENDPOINT_SANDBOX_FAILOVERS, endpointURLs);
-                        for (String endpointURL : endpointURLs) {
-                            APIUtil.validateRemoteURL(endpointURL, RestApiCommonUtil.getLoggedInUserTenantDomain());
-                        }
-                    }
+                    APIUtil.validateEndpointConfigURLs((Map) rawEndpointConfig,
+                            RestApiCommonUtil.getLoggedInUserTenantDomain());
                 }
             }
 
@@ -4907,19 +4882,8 @@ public class ApisApiServiceImpl implements ApisApiService {
 
         Object asyncEndpointConfig = apiDTOFromProperties.getEndpointConfig();
         if (asyncEndpointConfig instanceof Map) {
-            String tenantDomain = RestApiCommonUtil.getLoggedInUserTenantDomain();
-            org.json.JSONObject endpointConfigObj = new org.json.JSONObject((Map) asyncEndpointConfig);
-            if (!APIConstants.ENDPOINT_TYPE_DEFAULT.equalsIgnoreCase(
-                    endpointConfigObj.optString(APIConstants.API_ENDPOINT_CONFIG_PROTOCOL_TYPE))) {
-                ArrayList<String> endpoints = new ArrayList<>();
-                APIUtil.extractURLsFromEndpointConfig(endpointConfigObj, APIConstants.API_DATA_PRODUCTION_ENDPOINTS, endpoints);
-                APIUtil.extractURLsFromEndpointConfig(endpointConfigObj, APIConstants.API_DATA_SANDBOX_ENDPOINTS, endpoints);
-                APIUtil.extractURLsFromEndpointConfig(endpointConfigObj, APIConstants.ENDPOINT_PRODUCTION_FAILOVERS, endpoints);
-                APIUtil.extractURLsFromEndpointConfig(endpointConfigObj, APIConstants.ENDPOINT_SANDBOX_FAILOVERS, endpoints);
-                for (String endpoint : endpoints) {
-                    APIUtil.validateRemoteURL(endpoint, tenantDomain);
-                }
-            }
+            APIUtil.validateEndpointConfigURLs((Map) asyncEndpointConfig,
+                    RestApiCommonUtil.getLoggedInUserTenantDomain());
         }
 
         try {
