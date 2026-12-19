@@ -372,23 +372,7 @@ public class ImportUtils {
             APIUtil.validateAPIEndpointConfig(importedApiDTO.getEndpointConfig(), importedApiDTO.getType().toString(),
                     importedApiDTO.getName());
             if (importedApiDTO.getEndpointConfig() instanceof Map) {
-                org.json.JSONObject endpointConfigObj =
-                        new org.json.JSONObject((Map) importedApiDTO.getEndpointConfig());
-                if (!APIConstants.ENDPOINT_TYPE_DEFAULT.equalsIgnoreCase(
-                        endpointConfigObj.optString(APIConstants.API_ENDPOINT_CONFIG_PROTOCOL_TYPE))) {
-                    ArrayList<String> endpointURLs = new ArrayList<>();
-                    APIUtil.extractURLsFromEndpointConfig(endpointConfigObj,
-                            APIConstants.API_DATA_PRODUCTION_ENDPOINTS, endpointURLs);
-                    APIUtil.extractURLsFromEndpointConfig(endpointConfigObj,
-                            APIConstants.API_DATA_SANDBOX_ENDPOINTS, endpointURLs);
-                    APIUtil.extractURLsFromEndpointConfig(endpointConfigObj,
-                            APIConstants.ENDPOINT_PRODUCTION_FAILOVERS, endpointURLs);
-                    APIUtil.extractURLsFromEndpointConfig(endpointConfigObj,
-                            APIConstants.ENDPOINT_SANDBOX_FAILOVERS, endpointURLs);
-                    for (String endpointURL : endpointURLs) {
-                        APIUtil.validateRemoteURL(endpointURL, tenantDomain);
-                    }
-                }
+                APIUtil.validateEndpointConfigURLs((Map) importedApiDTO.getEndpointConfig(), tenantDomain);
             }
 
             API targetApi = retrieveApiToOverwrite(importedApiDTO.getName(), importedApiDTO.getVersion(),
@@ -879,23 +863,8 @@ public class ImportUtils {
                     }
                     Backend oldBackend = existingBackends.get(0);
                     Backend importedBackend = importedBackends.get(0);
-                    org.json.JSONObject importedConfig =
-                            new org.json.JSONObject(importedBackend.getEndpointConfig());
-                    if (!APIConstants.ENDPOINT_TYPE_DEFAULT.equalsIgnoreCase(
-                            importedConfig.optString(APIConstants.API_ENDPOINT_CONFIG_PROTOCOL_TYPE))) {
-                        ArrayList<String> endpointURLs = new ArrayList<>();
-                        APIUtil.extractURLsFromEndpointConfig(importedConfig,
-                                APIConstants.API_DATA_PRODUCTION_ENDPOINTS, endpointURLs);
-                        APIUtil.extractURLsFromEndpointConfig(importedConfig,
-                                APIConstants.API_DATA_SANDBOX_ENDPOINTS, endpointURLs);
-                        APIUtil.extractURLsFromEndpointConfig(importedConfig,
-                                APIConstants.ENDPOINT_PRODUCTION_FAILOVERS, endpointURLs);
-                        APIUtil.extractURLsFromEndpointConfig(importedConfig,
-                                APIConstants.ENDPOINT_SANDBOX_FAILOVERS, endpointURLs);
-                        for (String endpointURL : endpointURLs) {
-                            APIUtil.validateRemoteURL(endpointURL, tenantDomain);
-                        }
-                    }
+                    APIUtil.validateEndpointConfigURLs(
+                            new org.json.JSONObject(importedBackend.getEndpointConfig()), tenantDomain);
                     Backend backend = new Backend(oldBackend);
                     backend.setEndpointConfig(importedBackend.getEndpointConfig());
                     String importedDefinition = importedBackend.getDefinition();
@@ -956,22 +925,7 @@ public class ImportUtils {
 
                     final JSONObject endpointObject =
                             (JSONObject) new JSONParser().parse(backend.getEndpointConfig());
-                    org.json.JSONObject endpointConfigObj = new org.json.JSONObject((Map) endpointObject);
-                    if (!APIConstants.ENDPOINT_TYPE_DEFAULT.equalsIgnoreCase(
-                            endpointConfigObj.optString(APIConstants.API_ENDPOINT_CONFIG_PROTOCOL_TYPE))) {
-                        ArrayList<String> endpointURLs = new ArrayList<>();
-                        APIUtil.extractURLsFromEndpointConfig(endpointConfigObj,
-                                APIConstants.API_DATA_PRODUCTION_ENDPOINTS, endpointURLs);
-                        APIUtil.extractURLsFromEndpointConfig(endpointConfigObj,
-                                APIConstants.API_DATA_SANDBOX_ENDPOINTS, endpointURLs);
-                        APIUtil.extractURLsFromEndpointConfig(endpointConfigObj,
-                                APIConstants.ENDPOINT_PRODUCTION_FAILOVERS, endpointURLs);
-                        APIUtil.extractURLsFromEndpointConfig(endpointConfigObj,
-                                APIConstants.ENDPOINT_SANDBOX_FAILOVERS, endpointURLs);
-                        for (String endpointURL : endpointURLs) {
-                            APIUtil.validateRemoteURL(endpointURL, tenantDomain);
-                        }
-                    }
+                    APIUtil.validateEndpointConfigURLs((Map) endpointObject, tenantDomain);
                     final Map<String, Object> endpointConfigMap =
                             (Map<String, Object>) endpointObject;
 
@@ -1495,7 +1449,7 @@ public class ImportUtils {
 
                         // An imported archive must meet the same policy as an endpoint created through the API.
                         // Validated here so a rejection is not reported as an encryption failure.
-                        validateRemoteEndpointURLs(apiEndpointInfo.getEndpointConfig(), tenantDomain);
+                        APIUtil.validateEndpointConfigURLs(apiEndpointInfo.getEndpointConfig(), tenantDomain);
 
                         try {
                             if (log.isDebugEnabled()) {
@@ -1547,40 +1501,6 @@ public class ImportUtils {
                     ? e.getErrorHandler()
                     : ExceptionCodes.ERROR_ADDING_API_ENDPOINTS;
             throw new APIManagementException("Error while adding API endpoints to API: " + apiUUID, e, errorHandler);
-        }
-    }
-
-    /**
-     * Validates every production and sandbox URL in an endpoint configuration against the network access control
-     * policy. Templated hosts and non-resolvable schemes are skipped inside
-     * {@link APIUtil#validateRemoteURL(String, String)}.
-     *
-     * @param endpointConfig the endpoint configuration map, may be null
-     * @param tenantDomain   tenant domain used to load tenant-level policy
-     * @throws APIManagementException if a URL is malformed or blocked by an access control policy
-     */
-    private static void validateRemoteEndpointURLs(Map endpointConfig, String tenantDomain)
-            throws APIManagementException {
-
-        if (endpointConfig == null) {
-            return;
-        }
-        org.json.JSONObject endpointConfigObj = new org.json.JSONObject(endpointConfig);
-        if (APIConstants.ENDPOINT_TYPE_DEFAULT.equalsIgnoreCase(
-                endpointConfigObj.optString(APIConstants.API_ENDPOINT_CONFIG_PROTOCOL_TYPE))) {
-            return;
-        }
-        ArrayList<String> endpointURLs = new ArrayList<>();
-        APIUtil.extractURLsFromEndpointConfig(endpointConfigObj, APIConstants.API_DATA_PRODUCTION_ENDPOINTS,
-                endpointURLs);
-        APIUtil.extractURLsFromEndpointConfig(endpointConfigObj, APIConstants.API_DATA_SANDBOX_ENDPOINTS,
-                endpointURLs);
-        APIUtil.extractURLsFromEndpointConfig(endpointConfigObj, APIConstants.ENDPOINT_PRODUCTION_FAILOVERS,
-                endpointURLs);
-        APIUtil.extractURLsFromEndpointConfig(endpointConfigObj, APIConstants.ENDPOINT_SANDBOX_FAILOVERS,
-                endpointURLs);
-        for (String endpointURL : endpointURLs) {
-            APIUtil.validateRemoteURL(endpointURL, tenantDomain);
         }
     }
 

@@ -329,6 +329,7 @@ import java.util.SortedSet;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -471,6 +472,8 @@ public final class APIUtil {
     private static String networkSecurityMode;
     private static List<String> networkSecurityHosts;
     private static boolean networkSecurityBlockPrivateAccess;
+    // Compiled network access control host patterns, keyed by the lower-cased pattern.
+    private static final Map<String, Pattern> HOST_PATTERN_CACHE = new ConcurrentHashMap<>();
 
     private static final Pattern URL_TEMPLATE_PATTERN = Pattern.compile("\\{[^{}]*}");
     // Prefix of the per-call placeholder that stands in for a template segment while a URL is parsed.
@@ -13478,6 +13481,60 @@ public final class APIUtil {
         }
     }
 
+    /**
+     * Validates every production, sandbox and failover URL in an endpoint configuration against the network
+     * access control policy. A {@code default} (dynamic) endpoint configuration carries no URLs and is skipped.
+     *
+     * @param endpointConfig endpoint configuration map, may be null
+     * @param tenantDomain   tenant domain used to load the tenant-level policy
+     * @throws APIManagementException if a URL is blocked by an access control policy
+     */
+    public static void validateEndpointConfigURLs(Map endpointConfig, String tenantDomain)
+            throws APIManagementException {
+
+        if (endpointConfig == null) {
+            return;
+        }
+        validateEndpointConfigURLs(new org.json.JSONObject(endpointConfig), tenantDomain);
+    }
+
+    /**
+     * Validates every production, sandbox and failover URL in an endpoint configuration against the network
+     * access control policy. A {@code default} (dynamic) endpoint configuration carries no URLs and is skipped.
+     *
+     * @param endpointConfig endpoint configuration JSON object, may be null
+     * @param tenantDomain   tenant domain used to load the tenant-level policy
+     * @throws APIManagementException if a URL is blocked by an access control policy
+     */
+    public static void validateEndpointConfigURLs(org.json.JSONObject endpointConfig, String tenantDomain)
+            throws APIManagementException {
+
+        if (endpointConfig == null || APIConstants.ENDPOINT_TYPE_DEFAULT.equalsIgnoreCase(
+                endpointConfig.optString(APIConstants.API_ENDPOINT_CONFIG_PROTOCOL_TYPE))) {
+            return;
+        }
+        ArrayList<String> endpointURLs = new ArrayList<>();
+        extractURLsFromEndpointConfig(endpointConfig, APIConstants.API_DATA_PRODUCTION_ENDPOINTS, endpointURLs);
+        extractURLsFromEndpointConfig(endpointConfig, APIConstants.API_DATA_SANDBOX_ENDPOINTS, endpointURLs);
+        extractURLsFromEndpointConfig(endpointConfig, APIConstants.ENDPOINT_PRODUCTION_FAILOVERS, endpointURLs);
+        extractURLsFromEndpointConfig(endpointConfig, APIConstants.ENDPOINT_SANDBOX_FAILOVERS, endpointURLs);
+        validateRemoteURLs(endpointURLs, tenantDomain);
+    }
+
+    /**
+     * Validates each of the given URLs against the network access control policy.
+     *
+     * @param urls         URLs to validate
+     * @param tenantDomain tenant domain used to load the tenant-level policy
+     * @throws APIManagementException if a URL is blocked by an access control policy
+     */
+    public static void validateRemoteURLs(List<String> urls, String tenantDomain) throws APIManagementException {
+
+        for (String url : urls) {
+            validateRemoteURL(url, tenantDomain);
+        }
+    }
+
     private static void applyAccessControlPolicy(String host, String mode, List<String> hosts,
                                                  boolean blockPrivateNetworkAccess) throws APIManagementException {
 
@@ -13489,9 +13546,8 @@ public final class APIUtil {
             // fall through to blank-mode private network check below
         } else if (APIConstants.NetworkSecurityAccessControl.MODE_ALLOW.equalsIgnoreCase(mode)) {
             if (hosts == null || hosts.isEmpty()) {
-                log.warn("Network security access control is configured with mode 'allow' but no hosts are defined. "
-                        + "All outbound requests will be blocked.");
-                throw buildURLBlockedException(host);
+                throw buildURLBlockedException(host,
+                        "mode is 'allow' but no hosts are defined, so all outbound requests are blocked");
             }
             // hostname match → ALLOW immediately, DNS resolution skipped
             if (isHostInList(host, hosts)) {
@@ -13503,36 +13559,32 @@ public final class APIUtil {
             try {
                 addresses = InetAddress.getAllByName(host);
             } catch (UnknownHostException e) {
-                log.warn("Blocking outbound request to host: '" + host + "' — hostname could not be resolved.");
-                throw buildURLBlockedException(host);
+                throw buildURLBlockedException(host, "hostname could not be resolved");
             }
             if (isAnyResolvedIpInList(addresses, hosts)) {
                 return;
             }
-            throw buildURLBlockedException(host);
+            throw buildURLBlockedException(host, "host is not in the allow list");
 
         } else if (APIConstants.NetworkSecurityAccessControl.MODE_DENY.equalsIgnoreCase(mode)) {
             if (isHostInList(host, hosts)) {
-                throw buildURLBlockedException(host);
+                throw buildURLBlockedException(host, "host is in the deny list");
             }
             // hostname did not match — resolve once, reused for IP deny list check and private network check
             InetAddress[] addresses;
             try {
                 addresses = InetAddress.getAllByName(host);
             } catch (UnknownHostException e) {
-                log.warn("Blocking outbound request to host: '" + host + "' — hostname could not be resolved.");
-                throw buildURLBlockedException(host);
+                throw buildURLBlockedException(host, "hostname could not be resolved");
             }
             if (isAnyResolvedIpInList(addresses, hosts)) {
-                log.warn("Blocking outbound request to host: '" + host + "' — a resolved IP is in the deny list.");
-                throw buildURLBlockedException(host);
+                throw buildURLBlockedException(host, "a resolved IP is in the deny list");
             }
             if (blockPrivateNetworkAccess) {
                 for (InetAddress address : addresses) {
                     if (isPrivateNetworkAddress(address)) {
-                        log.warn("Blocking private network access attempt to host: '" + host
-                                + "' (" + address.getHostAddress() + ")");
-                        throw buildURLBlockedException(host);
+                        throw buildURLBlockedException(host,
+                                "resolves to a private network address (" + address.getHostAddress() + ")");
                     }
                 }
             }
@@ -13553,14 +13605,12 @@ public final class APIUtil {
                 InetAddress[] addresses = InetAddress.getAllByName(host);
                 for (InetAddress address : addresses) {
                     if (isPrivateNetworkAddress(address)) {
-                        log.warn("Blocking private network access attempt to host: '" + host
-                                + "' (" + address.getHostAddress() + ")");
-                        throw buildURLBlockedException(host);
+                        throw buildURLBlockedException(host,
+                                "resolves to a private network address (" + address.getHostAddress() + ")");
                     }
                 }
             } catch (UnknownHostException e) {
-                log.warn("Blocking outbound request to host: '" + host + "' — hostname could not be resolved.");
-                throw buildURLBlockedException(host);
+                throw buildURLBlockedException(host, "hostname could not be resolved");
             }
         }
     }
@@ -13586,11 +13636,25 @@ public final class APIUtil {
             if (StringUtils.isBlank(pattern)) {
                 continue;
             }
-            if (normalizedHost.matches(toWildcardRegex(pattern.toLowerCase(Locale.ROOT)))) {
+            if (getHostPattern(pattern).matcher(normalizedHost).matches()) {
                 return true;
             }
         }
         return false;
+    }
+
+    private static Pattern getHostPattern(String hostPattern) {
+        String key = hostPattern.toLowerCase(Locale.ROOT);
+        Pattern compiled = HOST_PATTERN_CACHE.get(key);
+        if (compiled == null) {
+            // Tenant config edits can add patterns over time; clearing only costs a recompile.
+            if (HOST_PATTERN_CACHE.size() >= APIConstants.NetworkSecurityAccessControl.MAX_CACHED_HOST_PATTERNS) {
+                HOST_PATTERN_CACHE.clear();
+            }
+            compiled = Pattern.compile(toWildcardRegex(key));
+            HOST_PATTERN_CACHE.put(key, compiled);
+        }
+        return compiled;
     }
 
     /**
@@ -13625,12 +13689,12 @@ public final class APIUtil {
                 || address.isMulticastAddress();
     }
 
-    private static APIManagementException buildURLBlockedException(String host) {
-        APIManagementException ex = new APIManagementException(
-                "Outbound request blocked by network security access control policy.",
+    private static APIManagementException buildURLBlockedException(String host, String reason) {
+        // A blocked URL is a rejected client input, not a server fault: one line, no stack trace.
+        log.warn("Outbound request to host '" + host + "' blocked by network security access control policy: "
+                + reason + ".");
+        return new APIManagementException("Outbound request blocked by network security access control policy.",
                 ExceptionCodes.UNTRUSTED_URL);
-        log.error("Outbound request to host '" + host + "' blocked by network security access control policy.", ex);
-        return ex;
     }
 
     /**
