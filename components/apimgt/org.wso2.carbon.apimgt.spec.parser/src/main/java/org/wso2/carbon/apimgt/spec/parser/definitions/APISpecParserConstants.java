@@ -103,6 +103,7 @@ public final class APISpecParserConstants {
     public static final String SWAGGER_IS_MISSING_MSG = "swagger is missing";
     public static final String OPENAPI_IS_MISSING_MSG = "openapi is missing";
     public static final String SWAGGER_X_SCOPES_BINDINGS = "x-scopes-bindings";
+    public static final String SWAGGER_X_SCOPES_DISPLAY_NAMES = "x-scopes-display-names";
     public static final String SWAGGER_X_BASIC_AUTH_SCOPES = "x-scopes";
     public static final String SWAGGER_X_BASIC_AUTH_RESOURCE_SCOPES = "x-basic-auth-scopes";
     public static final String X_WSO2_AUTH_HEADER = "x-wso2-auth-header";
