@@ -90,14 +90,20 @@ public class SchemaValidationUtils {
             throws UnsupportedEncodingException {
 
         Map<String, String> queryParams = new HashMap<>();
-        if (!apiResource.equals(path) && apiResource.contains("?")) {
-            String queryString = apiResource.split("\\?")[1];
-            String[] query = queryString.split("&");
-            for (String keyValue : query) {
-                int idx = keyValue.indexOf("=");
-                queryParams.put(
-                        URLDecoder.decode(keyValue.substring(0, idx), "UTF-8"),
-                        URLDecoder.decode(keyValue.substring(idx + 1), "UTF-8"));
+        int queryStartIndex = apiResource.indexOf('?');
+        if (!apiResource.equals(path) && queryStartIndex >= 0) {
+            // Use substring instead of split("\\?")[1]: split drops trailing empty strings, so a request
+            // ending with an empty query string (e.g. "/menu?") would cause an ArrayIndexOutOfBoundsException.
+            String queryString = apiResource.substring(queryStartIndex + 1);
+            for (String keyValue : queryString.split("&")) {
+                if (keyValue.isEmpty()) {
+                    continue;
+                }
+                int idx = keyValue.indexOf('=');
+                // A query param without '=' (e.g. "?flag") is treated as a key with an empty value.
+                String key = idx >= 0 ? keyValue.substring(0, idx) : keyValue;
+                String value = idx >= 0 ? keyValue.substring(idx + 1) : "";
+                queryParams.put(URLDecoder.decode(key, "UTF-8"), URLDecoder.decode(value, "UTF-8"));
             }
         }
         return queryParams.entrySet()
