@@ -54,6 +54,7 @@ public class APILoggingImpl {
             throw new APIManagementException(INVALID_LOGGING_PERMISSION,
                     ExceptionCodes.from(ExceptionCodes.INVALID_PERMISSION));
         }
+        String apiContext = apiMgtDAO.getAPIContext(apiId);
         if (resourceMethod != null && resourcePath != null) {
             boolean isAPIResourceExists = LoggingMgtDAO.getInstance().checkAPILoggerPerResourceAvailable(tenantId,
                     apiId, resourceMethod.toUpperCase(), resourcePath);
@@ -77,13 +78,13 @@ public class APILoggingImpl {
                     ExceptionCodes.from(ExceptionCodes.LOGGING_API_MISSING_DATA));
         }
 
-        publishLogAPIData(tenantId, apiId, logLevel, resourceMethod, resourcePath);
+        publishLogAPIData(tenantId, apiId, logLevel, resourceMethod, resourcePath, apiContext);
     }
 
     private void publishLogAPIData(String tenantId, String apiId, String logLevel, String resourceMethod,
-            String resourcePath) throws APIManagementException {
+            String resourcePath, String apiContext) {
         APIEvent apiEvent = new APIEvent(apiId, logLevel, APIConstants.EventType.UDATE_API_LOG_LEVEL.name(),
-                apiMgtDAO.getAPIContext(apiId), resourceMethod, resourcePath);
+                apiContext, resourceMethod, resourcePath);
         APIUtil.sendNotification(apiEvent, APIConstants.NotifierType.API.name());
     }
 
