@@ -54,11 +54,12 @@ public class APILoggingImpl {
             throw new APIManagementException(INVALID_LOGGING_PERMISSION,
                     ExceptionCodes.from(ExceptionCodes.INVALID_PERMISSION));
         }
-        String apiContext = apiMgtDAO.getAPIContext(apiId);
+        String apiContext;
         if (resourceMethod != null && resourcePath != null) {
             boolean isAPIResourceExists = LoggingMgtDAO.getInstance().checkAPILoggerPerResourceAvailable(tenantId,
                     apiId, resourceMethod.toUpperCase(), resourcePath);
             if (isAPIResourceExists) {
+                apiContext = apiMgtDAO.getAPIContext(apiId);
                 LoggingMgtDAO.getInstance().addAPILoggerPerResource(tenantId, apiId, logLevel,
                         resourceMethod.toUpperCase(), resourcePath);
             } else {
@@ -68,6 +69,7 @@ public class APILoggingImpl {
         } else if (resourceMethod == null && resourcePath == null) {
             boolean isAPIExists = LoggingMgtDAO.getInstance().checkIfAPIExists(tenantId, apiId);
             if (isAPIExists) {
+                apiContext = apiMgtDAO.getAPIContext(apiId);
                 LoggingMgtDAO.getInstance().addAPILogger(tenantId, apiId, logLevel);
             } else {
                 throw new APIManagementException(LOGGING_API_MISSING_DATA,
