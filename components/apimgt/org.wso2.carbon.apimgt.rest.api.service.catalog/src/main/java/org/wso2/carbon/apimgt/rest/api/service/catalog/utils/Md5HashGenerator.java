@@ -131,15 +131,14 @@ public class Md5HashGenerator {
 
         MessageDigest digest = MessageDigest.getInstance(algorithm);
         for (File file: files){
-            FileInputStream fis = new FileInputStream(file);
+            try (FileInputStream fis = new FileInputStream(file)) {
+                byte[] byteArray = new byte[1024];
+                int bytesCount = 0;
 
-            byte[] byteArray = new byte[1024];
-            int bytesCount = 0;
-
-            while ((bytesCount = fis.read(byteArray)) != -1) {
-                digest.update(byteArray, 0, bytesCount);
+                while ((bytesCount = fis.read(byteArray)) != -1) {
+                    digest.update(byteArray, 0, bytesCount);
+                }
             }
-            fis.close();
         }
         byte[] bytes = digest.digest();
         StringBuilder sb = new StringBuilder();
