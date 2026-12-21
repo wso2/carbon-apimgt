@@ -20,8 +20,10 @@
 
 package org.wso2.carbon.apimgt.devops.impl.logging;
 
+import org.json.simple.JSONObject;
 import org.wso2.carbon.apimgt.api.APIManagementException;
 import org.wso2.carbon.apimgt.api.ExceptionCodes;
+import org.wso2.carbon.apimgt.api.model.APIInfo;
 import org.wso2.carbon.apimgt.impl.APIConstants;
 import org.wso2.carbon.apimgt.impl.dao.ApiMgtDAO;
 import org.wso2.carbon.apimgt.impl.dao.LoggingMgtDAO;
@@ -46,7 +48,8 @@ public class APILoggingImpl {
 
     public void addUpdateAPILogger(String tenantId, String apiId, String logLevel, String resourceMethod,
                                    String resourcePath) throws APIManagementException {
-        if (apiMgtDAO.getAPIInfoByUUID(apiId) == null) {
+        APIInfo apiInfo = apiMgtDAO.getAPIInfoByUUID(apiId);
+        if (apiInfo == null) {
             throw new APIManagementException("API not found.",
                     ExceptionCodes.from(ExceptionCodes.API_NOT_FOUND, apiId));
         }
@@ -81,6 +84,27 @@ public class APILoggingImpl {
         }
 
         publishLogAPIData(tenantId, apiId, logLevel, resourceMethod, resourcePath, apiContext);
+        logAPILogLevelChange(apiInfo, tenantId, apiId, logLevel, resourceMethod, resourcePath);
+    }
+
+    /**
+     * Writes an audit log entry for a per-API or per-resource log level change.
+     */
+    private void logAPILogLevelChange(APIInfo apiInfo, String tenantId, String apiId, String logLevel,
+                                      String resourceMethod, String resourcePath) {
+        JSONObject logObject = new JSONObject();
+        logObject.put(APIConstants.AuditLogConstants.API_ID, apiId);
+        logObject.put(APIConstants.AuditLogConstants.NAME, apiInfo.getName());
+        logObject.put(APIConstants.AuditLogConstants.VERSION, apiInfo.getVersion());
+        logObject.put(APIConstants.AuditLogConstants.CONTEXT, apiInfo.getContext());
+        logObject.put(APIConstants.AuditLogConstants.API_ORGANIZATION, tenantId);
+        logObject.put(APIConstants.AuditLogConstants.API_LOG_LEVEL, logLevel);
+        if (resourceMethod != null && resourcePath != null) {
+            logObject.put(APIConstants.AuditLogConstants.API_RESOURCE_METHOD, resourceMethod.toUpperCase());
+            logObject.put(APIConstants.AuditLogConstants.API_RESOURCE_PATH, resourcePath);
+        }
+        APIUtil.logAuditMessage(APIConstants.AuditLogConstants.API, logObject.toString(),
+                APIConstants.AuditLogConstants.LOG_LEVEL_CHANGED, RestApiCommonUtil.getLoggedInUsername());
     }
 
     private void publishLogAPIData(String tenantId, String apiId, String logLevel, String resourceMethod,
