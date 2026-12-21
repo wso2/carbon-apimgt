@@ -45,6 +45,7 @@ import java.lang.reflect.Field;
 import java.util.HashMap;
 import java.util.Map;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
@@ -234,6 +235,45 @@ public class AWSSigV4SignerTest {
         PowerMockito.verifyStatic(AWSUtil.class, times(0));
         AWSUtil.generateAWSSignatureUsingAssumeRole(anyString(), anyString(), anyString(), anyString(), any(),
                 anyString(), anyString(), anyString(), anyString(), any(), anyString(), anyString(), any(), any());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void testMediateRemovesStaleSignatureHeadersWhenSigningWithStaticKeys() throws Exception {
+        PowerMockito.mockStatic(AWSUtil.class);
+        Map<String, String> fakeHeaders = new HashMap<>();
+        fakeHeaders.put("Authorization", "AWS4-HMAC-SHA256 Credential=" + ACCESS_KEY + "/...");
+        fakeHeaders.put("x-amz-date", "20261221T000000Z");
+        PowerMockito.when(AWSUtil.generateAWSSignature(anyString(), anyString(), anyString(), anyString(), any(),
+                anyString(), anyString(), anyString(), anyString(), isNull(), any())).thenReturn(fakeHeaders);
+
+        MessageContext msgCtx = buildGetMessageContext();
+        org.apache.axis2.context.MessageContext axis2Ctx =
+                ((Axis2MessageContext) msgCtx).getAxis2MessageContext();
+        Map<String, String> existingHeaders = (Map<String, String>) axis2Ctx.getProperty(
+                org.apache.axis2.context.MessageContext.TRANSPORT_HEADERS);
+        existingHeaders.put("X-Amz-Security-Token", "stale-role-session-token");
+        existingHeaders.put("X-Amz-Date", "20261220T000000Z");
+        existingHeaders.put("X-Amz-Content-Sha256", "stale-hash");
+        existingHeaders.put("X-Custom-Header", "preserve-me");
+
+        AWSSigV4Signer signer = newConfiguredSigner();
+        signer.init(mock(SynapseEnvironment.class));
+
+        assertTrue(signer.mediate(msgCtx));
+
+        Map<String, String> resultHeaders = (Map<String, String>) axis2Ctx.getProperty(
+                org.apache.axis2.context.MessageContext.TRANSPORT_HEADERS);
+        assertFalse("stale X-Amz-Security-Token must be removed when signing with static keys",
+                resultHeaders.containsKey("X-Amz-Security-Token"));
+        assertFalse(resultHeaders.containsKey("x-amz-security-token"));
+        assertFalse("stale X-Amz-Date with different casing must be removed",
+                resultHeaders.containsKey("X-Amz-Date"));
+        assertFalse("stale X-Amz-Content-Sha256 must be removed",
+                resultHeaders.containsKey("X-Amz-Content-Sha256"));
+        assertEquals("20261221T000000Z", resultHeaders.get("x-amz-date"));
+        assertEquals("AWS4-HMAC-SHA256 Credential=" + ACCESS_KEY + "/...", resultHeaders.get("Authorization"));
+        assertEquals("preserve-me", resultHeaders.get("X-Custom-Header"));
     }
 
     @Test

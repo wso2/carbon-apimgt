@@ -155,12 +155,28 @@ public class AWSSigV4Signer extends AbstractMediator implements ManagedLifecycle
                         encodePathTrimSlashes(backendRequestResource), getQueryString(path), payload, accessKey,
                         secretKey, region, null, new HashMap<>());
             }
+            removeStaleSignatureHeaders(incomingHeaders);
             incomingHeaders.putAll(headers);
             axis2Ctx.setProperty(org.apache.axis2.context.MessageContext.TRANSPORT_HEADERS, incomingHeaders);
             return true;
         } catch (IOException | XMLStreamException | APIManagementException | URISyntaxException e) {
             throw new SynapseException("Error while signing the request with AWS SigV4", e);
         }
+    }
+
+    /**
+     * Removes any previously written AWS SigV4 headers (case-insensitively) before applying the new signature
+     * headers, so stale headers such as {@code X-Amz-Security-Token} from an earlier endpoint attempt are never
+     * carried over when signing with credentials that do not use them.
+     *
+     * @param headers The mutable transport headers map on the Axis2 message context.
+     */
+    private static void removeStaleSignatureHeaders(Map<String, String> headers) {
+        headers.keySet().removeIf(key -> key != null && (
+                APIConstants.AUTHORIZATION_HEADER_DEFAULT.equalsIgnoreCase(key)
+                        || APIConstants.AWSConstants.AMZ_DATE_HEADER.equalsIgnoreCase(key)
+                        || APIConstants.AWSConstants.AMZ_SECURITY_TOKEN_HEADER.equalsIgnoreCase(key)
+                        || APIConstants.AWSConstants.AMZ_CONTENT_SHA_HEADER.equalsIgnoreCase(key)));
     }
 
     public String getAccessKey() {

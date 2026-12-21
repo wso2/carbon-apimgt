@@ -26,6 +26,7 @@ import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.powermock.api.mockito.PowerMockito;
 import org.powermock.core.classloader.annotations.PrepareForTest;
@@ -50,6 +51,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 
 /**
  * Tests the token usage analytics of {@link AIAPIMediator}: applying a provider's default response metadata on top of
@@ -529,18 +531,45 @@ public class AIAPIMediatorTest {
     }
 
     @Test
-    public void testUpdateRequestMetadataRestoresTheSavedHeadersMap() throws Exception {
+    @SuppressWarnings("unchecked")
+    public void testUpdateRequestMetadataRestoresFreshCopyOfSavedHeadersOnEachRetry() throws Exception {
 
         Map<String, String> saved = new HashMap<>();
-        saved.put("Authorization", "sweden-secret");
+        saved.put("Content-Type", "application/json");
+        saved.put("X-Client-Header", "keep-me");
         Map<String, Object> failoverConfigs = new HashMap<>();
         failoverConfigs.put(AIAPIConstants.REQUEST_HEADERS, saved);
 
-        Whitebox.invokeMethod(new AIAPIMediator(), "updateRequestMetadata", messageContext, failoverConfigs);
+        AIAPIMediator mediator = new AIAPIMediator();
+        Whitebox.invokeMethod(mediator, "updateRequestMetadata", messageContext, failoverConfigs);
 
+        ArgumentCaptor<Map> captor = ArgumentCaptor.forClass(Map.class);
         Mockito.verify(axis2MessageContext).setProperty(
                 Mockito.eq(org.wso2.carbon.apimgt.gateway.APIMgtGatewayConstants.TRANSPORT_HEADERS),
-                Mockito.same(saved));
+                captor.capture());
+
+        Map<String, String> firstRetryHeaders = captor.getValue();
+        Assert.assertNotSame("retry must receive a fresh copy, not the saved map", saved, firstRetryHeaders);
+        Assert.assertEquals(saved, firstRetryHeaders);
+
+        // Simulate fallback #1's AWS SigV4 signer mutating the restored headers in place.
+        firstRetryHeaders.put("X-Amz-Security-Token", "fallback1-temp-token");
+        firstRetryHeaders.put("Authorization", "AWS4-HMAC-SHA256 fallback1");
+        Assert.assertFalse("mutating retry headers must not pollute the saved snapshot",
+                saved.containsKey("X-Amz-Security-Token"));
+
+        // Retry #2 must receive another clean copy without fallback #1's headers.
+        Mockito.reset(axis2MessageContext);
+        Whitebox.invokeMethod(mediator, "updateRequestMetadata", messageContext, failoverConfigs);
+        ArgumentCaptor<Map> secondCaptor = ArgumentCaptor.forClass(Map.class);
+        Mockito.verify(axis2MessageContext).setProperty(
+                Mockito.eq(org.wso2.carbon.apimgt.gateway.APIMgtGatewayConstants.TRANSPORT_HEADERS),
+                secondCaptor.capture());
+        Map<String, String> secondRetryHeaders = secondCaptor.getValue();
+        Assert.assertNotSame(saved, secondRetryHeaders);
+        Assert.assertNotSame(firstRetryHeaders, secondRetryHeaders);
+        Assert.assertEquals(saved, secondRetryHeaders);
+        Assert.assertFalse(secondRetryHeaders.containsKey("X-Amz-Security-Token"));
     }
 
     @Test
@@ -561,12 +590,13 @@ public class AIAPIMediatorTest {
     }
 
     @Test
-    public void testPreserveFailoverPropertiesKeepsTheLiveHeaders() throws Exception {
+    @SuppressWarnings("unchecked")
+    public void testPreserveFailoverPropertiesSnapshotsTransportHeadersCopy() throws Exception {
 
         PowerMockito.when(APIUtil.isFaultFailoverEnabled()).thenReturn(false);
         PowerMockito.when(JsonUtil.jsonPayloadToString(axis2MessageContext)).thenReturn("{\"model\":\"gpt-4o\"}");
         Map<String, String> liveHeaders = new HashMap<>();
-        liveHeaders.put("Authorization", "sweden-secret");
+        liveHeaders.put("Content-Type", "application/json");
         PowerMockito.when(axis2MessageContext.getProperty(
                 org.apache.axis2.context.MessageContext.TRANSPORT_HEADERS)).thenReturn(liveHeaders);
 
@@ -577,11 +607,77 @@ public class AIAPIMediatorTest {
         Whitebox.invokeMethod(new AIAPIMediator(), "preserveFailoverPropertiesInMsgCtx", messageContext,
                 new FailoverPolicyConfigDTO(), target, new ArrayList<ModelEndpointDTO>());
 
+        Map<String, Object> failoverConfigs =
+                (Map<String, Object>) properties.get(AIAPIConstants.FAILOVER_CONFIGS);
+        Map<String, String> savedHeaders = (Map<String, String>) failoverConfigs.get(AIAPIConstants.REQUEST_HEADERS);
+        Assert.assertNotSame("saved headers must be a copy, not the live map", liveHeaders, savedHeaders);
+        Assert.assertEquals(liveHeaders, savedHeaders);
+
+        // Simulate the primary endpoint's AWS SigV4 signer mutating the live map after preservation.
+        liveHeaders.put("X-Amz-Security-Token", "primary-role-token");
+        liveHeaders.put("Authorization", "AWS4-HMAC-SHA256 primary");
+        Assert.assertFalse("primary signer mutations must not leak into saved headers",
+                savedHeaders.containsKey("X-Amz-Security-Token"));
+        Assert.assertFalse(savedHeaders.containsKey("Authorization"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void testPreserveAndRestoreKeepCaseInsensitiveTreeMapComparator() throws Exception {
+
+        PowerMockito.when(JsonUtil.jsonPayloadToString(axis2MessageContext)).thenReturn("{\"model\":\"gpt-4o\"}");
+        Map<String, String> liveHeaders = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        liveHeaders.put("Content-Type", "application/json");
+        PowerMockito.when(axis2MessageContext.getProperty(
+                org.apache.axis2.context.MessageContext.TRANSPORT_HEADERS)).thenReturn(liveHeaders);
+
+        ModelEndpointDTO target = new ModelEndpointDTO();
+        target.setEndpointId("primary");
+        target.setModel("gpt-4o");
+
+        AIAPIMediator mediator = new AIAPIMediator();
+        Whitebox.invokeMethod(mediator, "preserveFailoverPropertiesInMsgCtx", messageContext,
+                new FailoverPolicyConfigDTO(), target, new ArrayList<ModelEndpointDTO>());
+
+        Map<String, Object> failoverConfigs =
+                (Map<String, Object>) properties.get(AIAPIConstants.FAILOVER_CONFIGS);
+        Map<String, String> savedHeaders = (Map<String, String>) failoverConfigs.get(AIAPIConstants.REQUEST_HEADERS);
+        Assert.assertNotSame(liveHeaders, savedHeaders);
+        Assert.assertEquals("application/json", savedHeaders.get("content-type"));
+
+        Whitebox.invokeMethod(mediator, "updateRequestMetadata", messageContext, failoverConfigs);
+        ArgumentCaptor<Map> captor = ArgumentCaptor.forClass(Map.class);
+        Mockito.verify(axis2MessageContext).setProperty(
+                Mockito.eq(org.wso2.carbon.apimgt.gateway.APIMgtGatewayConstants.TRANSPORT_HEADERS),
+                captor.capture());
+        Map<String, String> restored = captor.getValue();
+        Assert.assertNotSame(savedHeaders, restored);
+        Assert.assertEquals("application/json", restored.get("content-type"));
+    }
+
+    @Test
+    public void testPreserveAndRestoreHandleNullTransportHeaders() throws Exception {
+
+        PowerMockito.when(JsonUtil.jsonPayloadToString(axis2MessageContext)).thenReturn("{\"model\":\"gpt-4o\"}");
+        PowerMockito.when(axis2MessageContext.getProperty(
+                org.apache.axis2.context.MessageContext.TRANSPORT_HEADERS)).thenReturn(null);
+
+        ModelEndpointDTO target = new ModelEndpointDTO();
+        target.setEndpointId("primary");
+        target.setModel("gpt-4o");
+
+        AIAPIMediator mediator = new AIAPIMediator();
+        Whitebox.invokeMethod(mediator, "preserveFailoverPropertiesInMsgCtx", messageContext,
+                new FailoverPolicyConfigDTO(), target, new ArrayList<ModelEndpointDTO>());
+
         @SuppressWarnings("unchecked")
         Map<String, Object> failoverConfigs =
                 (Map<String, Object>) properties.get(AIAPIConstants.FAILOVER_CONFIGS);
-        Assert.assertSame("the headers are saved as the live map, as before",
-                liveHeaders, failoverConfigs.get(AIAPIConstants.REQUEST_HEADERS));
+        Assert.assertNull(failoverConfigs.get(AIAPIConstants.REQUEST_HEADERS));
+
+        Whitebox.invokeMethod(mediator, "updateRequestMetadata", messageContext, failoverConfigs);
+        Mockito.verify(axis2MessageContext).setProperty(
+                org.wso2.carbon.apimgt.gateway.APIMgtGatewayConstants.TRANSPORT_HEADERS, null);
     }
 
     @Test

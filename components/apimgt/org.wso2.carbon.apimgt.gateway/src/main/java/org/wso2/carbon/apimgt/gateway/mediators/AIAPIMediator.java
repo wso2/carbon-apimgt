@@ -65,6 +65,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.SortedMap;
+import java.util.TreeMap;
 import javax.ws.rs.core.MediaType;
 import javax.xml.stream.XMLStreamException;
 
@@ -388,7 +390,8 @@ public class AIAPIMediator extends AbstractMediator implements ManagedLifecycle 
 
         Object transportHeaders = axis2MessageContext.getProperty(
                 org.apache.axis2.context.MessageContext.TRANSPORT_HEADERS);
-        failoverConfigurations.put(APIConstants.AIAPIConstants.REQUEST_HEADERS, transportHeaders);
+        failoverConfigurations.put(APIConstants.AIAPIConstants.REQUEST_HEADERS,
+                copyTransportHeaders(transportHeaders));
 
         failoverConfigurations.put(APIConstants.AIAPIConstants.REQUEST_HTTP_METHOD,
                 axis2MessageContext.getProperty(PassThroughConstants.HTTP_METHOD));
@@ -1144,13 +1147,37 @@ public class AIAPIMediator extends AbstractMediator implements ManagedLifecycle 
         axis2Ctx.setProperty(PassThroughConstants.HTTP_METHOD,
                 failoverConfigs.get(APIConstants.AIAPIConstants.REQUEST_HTTP_METHOD));
         axis2Ctx.setProperty(APIMgtGatewayConstants.TRANSPORT_HEADERS,
-                failoverConfigs.get(APIConstants.AIAPIConstants.REQUEST_HEADERS));
+                copyTransportHeaders(failoverConfigs.get(APIConstants.AIAPIConstants.REQUEST_HEADERS)));
 
         if (log.isDebugEnabled()) {
             log.debug("Restored request metadata for retry: method="
                     + failoverConfigs.get(APIConstants.AIAPIConstants.REQUEST_HTTP_METHOD) + ", urlPostfix="
                     + failoverConfigs.get(APIConstants.AIAPIConstants.REQUEST_REST_URL_POSTFIX));
         }
+    }
+
+    /**
+     * Returns a shallow copy of a transport headers map so that endpoint-specific mediators (such as
+     * auth signers or API key injectors) cannot pollute the saved original headers or subsequent retries.
+     * Preserves the comparator when the source map is a {@link SortedMap} (e.g. case-insensitive {@link TreeMap}).
+     *
+     * @param transportHeaders The {@code TRANSPORT_HEADERS} property value.
+     * @return A fresh map copy with the same entries, or the original value if {@code null} or not a {@link Map}.
+     */
+    @SuppressWarnings("unchecked")
+    private static Object copyTransportHeaders(Object transportHeaders) {
+
+        if (!(transportHeaders instanceof Map)) {
+            return transportHeaders;
+        }
+        Map<?, ?> original = (Map<?, ?>) transportHeaders;
+        if (original instanceof SortedMap) {
+            SortedMap<Object, Object> sorted = (SortedMap<Object, Object>) original;
+            SortedMap<Object, Object> copy = new TreeMap<>(sorted.comparator());
+            copy.putAll(sorted);
+            return copy;
+        }
+        return new LinkedHashMap<>(original);
     }
 
     /**
