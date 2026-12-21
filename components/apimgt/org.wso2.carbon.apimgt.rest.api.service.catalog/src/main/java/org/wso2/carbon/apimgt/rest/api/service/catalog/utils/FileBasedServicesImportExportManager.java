@@ -167,9 +167,7 @@ public class FileBasedServicesImportExportManager {
         if (!targetFile.toPath().startsWith(baseFile.toPath())) {
             throw new IOException("Archive name resolves outside the target directory: " + archiveName);
         }
-        try (FileOutputStream fileOutputStream = new FileOutputStream(archiveLocation + File.separator +
-                archiveName
-                + APIConstants.ZIP_FILE_EXTENSION);
+        try (FileOutputStream fileOutputStream = new FileOutputStream(targetFile);
              ZipOutputStream zipOutputStream = new ZipOutputStream(fileOutputStream)) {
             for (File file : fileList) {
                 if (!file.isDirectory()) {
@@ -211,8 +209,9 @@ public class FileBasedServicesImportExportManager {
      */
     private void createArchiveFromInputStream(InputStream inputStream, String archivePath)
             throws IOException {
-        FileOutputStream outFileStream = new FileOutputStream(new File(archivePath));
-        IOUtils.copy(inputStream, outFileStream);
+        try (FileOutputStream outFileStream = new FileOutputStream(new File(archivePath))) {
+            IOUtils.copy(inputStream, outFileStream);
+        }
     }
 
     /**
