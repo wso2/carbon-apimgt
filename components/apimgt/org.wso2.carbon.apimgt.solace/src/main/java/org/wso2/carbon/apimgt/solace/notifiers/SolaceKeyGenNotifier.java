@@ -23,6 +23,7 @@ import org.wso2.carbon.apimgt.api.model.API;
 import org.wso2.carbon.apimgt.api.model.APIKey;
 import org.wso2.carbon.apimgt.api.model.Application;
 import org.wso2.carbon.apimgt.api.model.SubscribedAPI;
+import org.wso2.carbon.apimgt.impl.APIConstants;
 import org.wso2.carbon.apimgt.impl.APIManagerFactory;
 import org.wso2.carbon.apimgt.impl.dao.ApiMgtDAO;
 import org.wso2.carbon.apimgt.impl.dto.SolaceConfig;
@@ -51,8 +52,14 @@ public class SolaceKeyGenNotifier extends ApplicationRegistrationNotifier {
             SolaceConfig solaceConfig = APIUtil.getSolaceConfig();
             if (solaceConfig != null && solaceConfig.isEnabled()) {
                 apiMgtDAO = ApiMgtDAO.getInstance();
-                ApplicationRegistrationEvent applicationRegistrationEvent = (ApplicationRegistrationEvent) event;
-                processKeyGenerationEvent(applicationRegistrationEvent);
+                /*
+                 Only key generation adds credentials. Other application registration events, such as the key mapping
+                 removal sent when an application is deleted, refer to an application that may no longer exist.
+                 */
+                if (APIConstants.EventType.APPLICATION_REGISTRATION_CREATE.name().equals(event.getType())) {
+                    ApplicationRegistrationEvent applicationRegistrationEvent = (ApplicationRegistrationEvent) event;
+                    processKeyGenerationEvent(applicationRegistrationEvent);
+                }
             }
             return true;
         } catch (APIManagementException e) {
