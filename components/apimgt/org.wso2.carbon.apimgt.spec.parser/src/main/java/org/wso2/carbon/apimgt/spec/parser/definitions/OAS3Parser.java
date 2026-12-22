@@ -586,6 +586,7 @@ public class OAS3Parser extends APIDefinition {
                             scope.setRoles(scopeBindings.get(scope.getKey()));
                         }
                     }
+                    setDisplayNameFromExtension(oAuthFlow, scope);
                     scopeSet.add(scope);
                 }
                 if (scopes.isEmpty() && openAPI.getExtensions() != null
@@ -1475,7 +1476,54 @@ public class OAS3Parser extends APIDefinition {
             }
             oAuthFlow.addExtension(APISpecParserConstants.SWAGGER_X_SCOPES_BINDINGS, scopeBindings);
         }
+        setScopeDisplayNamesToOAuthFlow(oAuthFlow, scopes);
         oAuthFlow.setScopes(oas3Scopes);
+    }
+
+    /**
+     * Save the display names of the given scopes in the x-scopes-display-names extension of the OAuth flow. A display
+     * name is saved only when it differs from the scope key, because the key is used when there is no display name.
+     * The extension is removed when no scope has a display name to save.
+     *
+     * @param oAuthFlow OAuth flow of the security scheme
+     * @param scopes    scopes of the API
+     */
+    private void setScopeDisplayNamesToOAuthFlow(OAuthFlow oAuthFlow, Set<Scope> scopes) {
+
+        Map<String, String> displayNames = new LinkedHashMap<>();
+        if (scopes != null) {
+            for (Scope scope : scopes) {
+                if (StringUtils.isNotBlank(scope.getName()) && !scope.getName().equals(scope.getKey())) {
+                    displayNames.put(scope.getKey(), scope.getName());
+                }
+            }
+        }
+        if (!displayNames.isEmpty()) {
+            oAuthFlow.addExtension(APISpecParserConstants.SWAGGER_X_SCOPES_DISPLAY_NAMES, displayNames);
+        } else if (oAuthFlow.getExtensions() != null) {
+            oAuthFlow.getExtensions().remove(APISpecParserConstants.SWAGGER_X_SCOPES_DISPLAY_NAMES);
+        }
+    }
+
+    /**
+     * Set the display name of a scope from the x-scopes-display-names extension of the OAuth flow. The scope keeps
+     * its key as the name when the extension has no display name for it (for example in older definitions).
+     *
+     * @param oAuthFlow OAuth flow of the security scheme
+     * @param scope     scope read from the flow
+     */
+    private void setDisplayNameFromExtension(OAuthFlow oAuthFlow, Scope scope) {
+
+        if (oAuthFlow.getExtensions() == null) {
+            return;
+        }
+        Object displayNames = oAuthFlow.getExtensions().get(APISpecParserConstants.SWAGGER_X_SCOPES_DISPLAY_NAMES);
+        if (displayNames instanceof Map) {
+            Object displayName = ((Map<?, ?>) displayNames).get(scope.getKey());
+            if (displayName instanceof String && StringUtils.isNotBlank((String) displayName)) {
+                scope.setName((String) displayName);
+            }
+        }
     }
 
     /**
@@ -2553,6 +2601,26 @@ public class OAS3Parser extends APIDefinition {
             }
         }
         defaultTypeExtension.put(APISpecParserConstants.SWAGGER_X_SCOPES_BINDINGS, defaultScopeBindings);
+        //Check X-Scopes-Display-Names
+        Object noneDefaultDisplayNames = noneDefaultTypeFlow.getExtensions() != null ?
+                noneDefaultTypeFlow.getExtensions().get(APISpecParserConstants.SWAGGER_X_SCOPES_DISPLAY_NAMES) : null;
+        Object existingDisplayNames = defaultTypeExtension.get(APISpecParserConstants.SWAGGER_X_SCOPES_DISPLAY_NAMES);
+        if (noneDefaultDisplayNames instanceof Map || existingDisplayNames instanceof Map) {
+            Map<String, String> defaultDisplayNames = existingDisplayNames instanceof Map ?
+                    new LinkedHashMap<>((Map<String, String>) existingDisplayNames) : new LinkedHashMap<>();
+            if (noneDefaultFlowScopes != null) {
+                //The scopes of this flow replace the same scopes added before, so their old names are dropped
+                defaultDisplayNames.keySet().removeAll(noneDefaultFlowScopes.keySet());
+            }
+            if (noneDefaultDisplayNames instanceof Map) {
+                defaultDisplayNames.putAll((Map<String, String>) noneDefaultDisplayNames);
+            }
+            if (defaultDisplayNames.isEmpty()) {
+                defaultTypeExtension.remove(APISpecParserConstants.SWAGGER_X_SCOPES_DISPLAY_NAMES);
+            } else {
+                defaultTypeExtension.put(APISpecParserConstants.SWAGGER_X_SCOPES_DISPLAY_NAMES, defaultDisplayNames);
+            }
+        }
         defaultTypeFlow.setExtensions(defaultTypeExtension);
         return defaultTypeFlow;
     }
