@@ -103,7 +103,8 @@ public class AWSLambdaMediator extends AbstractMediator implements ManagedLifecy
     private static final String IS_BASE64_ENCODED_PARAMETER = "isBase64Encoded";
     private static final String PATH = "path";
     private static final String HTTP_METHOD = "httpMethod";
-    private LambdaClient awsLambdaClient;
+    private volatile LambdaClient awsLambdaClient;
+    private ClientOverrideConfiguration clientConfig;
     private StsClient stsClient;
     private StsAssumeRoleCredentialsProvider assumeRoleCredentialsProvider;
     private static final String STATUS_CODE = "statusCode";
@@ -134,7 +135,24 @@ public class AWSLambdaMediator extends AbstractMediator implements ManagedLifecy
             log.debug("AWS Lambda proxy response mapping enabled: " + proxyResponseMappingEnabled);
         }
 
-        ClientOverrideConfiguration clientConfig = buildClientOverrideConfiguration(config);
+        clientConfig = buildClientOverrideConfiguration(config);
+
+        if (StringUtils.isNotEmpty(accessKey) && StringUtils.isEmpty(secretKey)) {
+            // The secret key is given as a secure vault expression (wso2:vault-lookup), which Synapse resolves only
+            // when a message is mediated. Build the client on the first request instead.
+            if (log.isDebugEnabled()) {
+                log.debug("AWS secret key is not available yet. The Lambda client will be created on the first "
+                        + "request.");
+            }
+            return;
+        }
+        createLambdaClient();
+    }
+
+    /**
+     * Creates the Lambda client from the credentials currently set on the mediator.
+     */
+    private void createLambdaClient() {
 
         if (StringUtils.isEmpty(accessKey) && StringUtils.isEmpty(secretKey)) {
             if (log.isDebugEnabled()) {
@@ -371,6 +389,26 @@ public class AWSLambdaMediator extends AbstractMediator implements ManagedLifecy
     }
 
     /**
+     * Returns the Lambda client, creating it if {@link #init(SynapseEnvironment)} could not. That happens when the
+     * secret key is a secure vault expression, which is resolved only when a message is mediated.
+     *
+     * @return the Lambda client, or null if it cannot be created with the current configuration
+     */
+    LambdaClient getLambdaClient() {
+
+        LambdaClient lambdaClient = awsLambdaClient;
+        if (lambdaClient == null) {
+            synchronized (this) {
+                if (awsLambdaClient == null) {
+                    createLambdaClient();
+                }
+                lambdaClient = awsLambdaClient;
+            }
+        }
+        return lambdaClient;
+    }
+
+    /**
      * Invoke AWS Lambda function
      *
      * @param payload - input parameters to pass to AWS Lambda function as a JSONString
@@ -378,7 +416,8 @@ public class AWSLambdaMediator extends AbstractMediator implements ManagedLifecy
      */
     private InvokeResponse invokeLambda(String payload) {
         try {
-            if (awsLambdaClient == null) {
+            LambdaClient lambdaClient = getLambdaClient();
+            if (lambdaClient == null) {
                 log.error("AWS Lambda client is null. Cannot invoke the lambda function.");
                 return null;
             }
@@ -388,7 +427,7 @@ public class AWSLambdaMediator extends AbstractMediator implements ManagedLifecy
                     .payload(payloadBytes)
                     .invocationType(InvocationType.REQUEST_RESPONSE)
                     .build();
-            return awsLambdaClient.invoke(invokeRequest);
+            return lambdaClient.invoke(invokeRequest);
         } catch (SdkClientException | AwsServiceException e) {
             log.error("Error while invoking the lambda function", e);
             return null;
