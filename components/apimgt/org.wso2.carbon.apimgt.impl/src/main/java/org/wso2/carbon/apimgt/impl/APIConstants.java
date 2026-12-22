@@ -2584,6 +2584,7 @@ public final class APIConstants {
         public static final String UNDEPLOYED = "undeployed";
         public static final String LIFECYCLE_CHANGED = "lifecycle-changed";
         public static final String PROVIDER_CHANGED = "provider-changed";
+        public static final String LOG_LEVEL_CHANGED = "log-level-changed";
 
         public static final String API = "API";
         public static final String SYSTEM = "SYSTEM";
@@ -2606,6 +2607,10 @@ public final class APIConstants {
         public static final String OWNER = "owner";
         public static final String TIER = "tier";
         public static final String API_ID = "apiId";
+        public static final String API_LOG_LEVEL = "logLevel";
+        public static final String API_RESOURCE_METHOD = "resourceMethod";
+        public static final String API_RESOURCE_PATH = "resourcePath";
+        public static final String API_ORGANIZATION = "organization";
         public static final String DOCUMENT_ID = "documentId";
         public static final String TYPE = "type";
         public static final String REQUESTED_TIER = "requested_tier";
