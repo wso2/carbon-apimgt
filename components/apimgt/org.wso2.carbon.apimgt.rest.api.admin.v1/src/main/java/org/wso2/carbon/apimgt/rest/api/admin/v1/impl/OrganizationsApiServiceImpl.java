@@ -143,7 +143,7 @@ public class OrganizationsApiServiceImpl implements OrganizationsApiService {
             APIUtil.logAuditMessage(APIConstants.AuditLogConstants.ORGANIZATION,
                     new Gson().toJson(orgDto),
                     APIConstants.AuditLogConstants.CREATED, RestApiCommonUtil.getLoggedInUsername());
-            URI location = new URI(RestApiConstants.ORGANIZATIONS_PATH + "/" + orgInfo.getId());
+            URI location = new URI(RestApiConstants.ORGANIZATIONS_PATH + "/" + orgDto.getOrganizationId());
             OrganizationDTO returnedorganizationDTO = OrganizationsMappingUtil.toOrganizationsDTO(orgDto, parentOrgId);
             return Response.created(location).entity(returnedorganizationDTO).build();
         } catch (APIManagementException | URISyntaxException e) {
