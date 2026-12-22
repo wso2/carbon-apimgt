@@ -72,8 +72,9 @@ public class DistributedCountAttributeAggregator extends AttributeAggregator {
     private final AtomicBoolean live = new AtomicBoolean(false);
     private final Object kvStoreLock = new Object();
 
-    // Track the error logging status of syncing with key-value store
-    private final AtomicLong lastErrorLogTimestamp = new AtomicLong(0L);
+    // Rate-limits the key-value store error logs (init, sync, reset, TTL, restoreState) of all counters together, so
+    // that a store outage logs a few entries per ERROR_LOG_INTERVAL_MS instead of one per throttle key
+    private static final AtomicLong lastErrorLogTimestamp = new AtomicLong(0L);
     private static final long ERROR_LOG_INTERVAL_MS = 30000L; // 30 seconds
 
     // Distributed throttling configs
@@ -208,7 +209,7 @@ public class DistributedCountAttributeAggregator extends AttributeAggregator {
                 writeCounterValue("0");
             }
         } catch (Exception e) {
-            log.error("Error initializing from key-value store for key " + key, e);
+            logRateLimited("Error initializing from key-value store for key " + key, e, false);
             localCounter.set(0L);
         }
     }
@@ -265,11 +266,7 @@ public class DistributedCountAttributeAggregator extends AttributeAggregator {
                         keyHasTTL = false;
                     }
                 } catch (KeyValueStoreException e) {
-                    long currentTimeMillis = System.currentTimeMillis();
-                    if (currentTimeMillis - lastErrorLogTimestamp.get() > ERROR_LOG_INTERVAL_MS) {
-                        log.error("Error resetting counter in key-value store for key " + key, e);
-                        lastErrorLogTimestamp.set(currentTimeMillis);
-                    }
+                    logRateLimited("Error resetting counter in key-value store for key " + key, e, false);
                 }
                 return;
             }
@@ -303,11 +300,7 @@ public class DistributedCountAttributeAggregator extends AttributeAggregator {
                                 keyHasTTL = true;
                             } catch (KeyValueStoreException e) {
                                 // Non-fatal: retried on the next sync tick while keyHasTTL is false.
-                                long now = System.currentTimeMillis();
-                                if (now - lastErrorLogTimestamp.get() > ERROR_LOG_INTERVAL_MS) {
-                                    log.warn("Could not set TTL via PEXPIRE for key " + key, e);
-                                    lastErrorLogTimestamp.set(now);
-                                }
+                                logRateLimited("Could not set TTL via PEXPIRE for key " + key, e, true);
                             }
                         }
                     }
@@ -318,11 +311,7 @@ public class DistributedCountAttributeAggregator extends AttributeAggregator {
                     }
                 }
             } catch (KeyValueStoreException | NumberFormatException e) {
-                long currentTimeMillis = System.currentTimeMillis();
-                if (currentTimeMillis - lastErrorLogTimestamp.get() > ERROR_LOG_INTERVAL_MS) {
-                    log.error("Error syncing with key-value store for the key " + key, e);
-                    lastErrorLogTimestamp.set(currentTimeMillis);
-                }
+                logRateLimited("Error syncing with key-value store for the key " + key, e, false);
                 // skip restore if reset() fired after the snapshot — old-window delta must be discarded
                 if (!pendingReset) {
                     unsyncedCounter.addAndGet(currentUnsyncedCount);
@@ -546,17 +535,19 @@ public class DistributedCountAttributeAggregator extends AttributeAggregator {
     }
 
     /**
-     * Logs a sync error for this key at most once per {@link #ERROR_LOG_INTERVAL_MS}.
+     * Logs a key-value store error at most once per {@link #ERROR_LOG_INTERVAL_MS} across all counters. The
+     * compare-and-set lets only one of the threads that pass the interval check log.
      */
-    private void logRateLimited(String message, Throwable t, boolean warnOnly) {
+    private static void logRateLimited(String message, Throwable t, boolean warnOnly) {
         long currentTimeMillis = System.currentTimeMillis();
-        if (currentTimeMillis - lastErrorLogTimestamp.get() > ERROR_LOG_INTERVAL_MS) {
+        long previous = lastErrorLogTimestamp.get();
+        if (currentTimeMillis - previous > ERROR_LOG_INTERVAL_MS
+                && lastErrorLogTimestamp.compareAndSet(previous, currentTimeMillis)) {
             if (warnOnly) {
                 log.warn(message, t);
             } else {
                 log.error(message, t);
             }
-            lastErrorLogTimestamp.set(currentTimeMillis);
         }
     }
 
@@ -859,8 +850,8 @@ public class DistributedCountAttributeAggregator extends AttributeAggregator {
                     seedRedis = true;
                 }
             } catch (KeyValueStoreException | NumberFormatException e) {
-                log.error("Error reading from key-value store during restoreState for key "
-                        + key + ". Starting fresh at 0.", e);
+                logRateLimited("Error reading from key-value store during restoreState for key "
+                        + key + ". Starting fresh at 0.", e, false);
             }
         }
 
@@ -883,7 +874,7 @@ public class DistributedCountAttributeAggregator extends AttributeAggregator {
             try {
                 writeCounterValue("0");
             } catch (KeyValueStoreException e) {
-                log.error("Error seeding key-value store with 0 during restoreState for key " + key, e);
+                logRateLimited("Error seeding key-value store with 0 during restoreState for key " + key, e, false);
             }
         }
     }
