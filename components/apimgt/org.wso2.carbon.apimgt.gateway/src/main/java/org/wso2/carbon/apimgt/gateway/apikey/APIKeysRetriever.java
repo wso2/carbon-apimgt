@@ -48,7 +48,7 @@ import java.util.TimerTask;
 
 public class APIKeysRetriever extends TimerTask {
     private static final Log log = LogFactory.getLog(APIKeysRetriever.class);
-    private static String tenantDomain;
+    private String tenantDomain;
 
     @Override
     public void run() {
@@ -133,7 +133,7 @@ public class APIKeysRetriever extends TimerTask {
     }
 
     public void startWebServiceApiKeyRetriever(String tenantDomain) {
-        APIKeysRetriever.tenantDomain = tenantDomain;
+        this.tenantDomain = tenantDomain;
         new Timer().schedule(this, getEventHubConfiguration().getInitDelay());
     }
 }
