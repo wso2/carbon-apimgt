@@ -2641,6 +2641,7 @@ public class PublisherCommonUtils {
         String tenantDomain = APIUtil.getTenantDomainFromTenantId(tenantId);
         APIProvider apiProvider = RestApiCommonUtil.getProvider(username);
         Set<org.wso2.carbon.apimgt.api.model.Scope> sharedAPIScopes = new HashSet<>();
+        Set<String> validatedRoles = new HashSet<>();
 
         for (org.wso2.carbon.apimgt.api.model.Scope scope : api.getScopes()) {
             String scopeName = scope.getKey();
@@ -2677,6 +2678,9 @@ public class PublisherCommonUtils {
             }
             if (scope.getRoles() != null) {
                 for (String aRole : scope.getRoles().split(",")) {
+                    if (!validatedRoles.add(aRole.trim())) {
+                        continue;
+                    }
                     boolean isValidRole = APIUtil.isRoleNameExist(username, aRole);
                     if (!isValidRole) {
                         String errorMessage = "Role '" + aRole + "' does not exist.";
