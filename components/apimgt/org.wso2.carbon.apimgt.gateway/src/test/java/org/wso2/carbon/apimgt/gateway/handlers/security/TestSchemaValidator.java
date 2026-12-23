@@ -16,6 +16,7 @@
 
 package org.wso2.carbon.apimgt.gateway.handlers.security;
 
+import com.atlassian.oai.validator.report.ValidationReport;
 import io.swagger.parser.OpenAPIParser;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.parser.core.models.ParseOptions;
@@ -33,10 +34,12 @@ import org.apache.synapse.config.SynapseConfiguration;
 import org.apache.synapse.core.axis2.Axis2MessageContext;
 import org.apache.synapse.rest.Handler;
 import org.apache.synapse.rest.RESTConstants;
+import org.apache.synapse.transport.passthru.PassThroughConstants;
 import org.junit.Assert;
 import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.wso2.carbon.apimgt.gateway.APIMgtGatewayConstants;
 
@@ -288,6 +291,87 @@ public class TestSchemaValidator {
                 "<pets>dog</pets>" +
                 "</jsonObject>");
         assertBadRequest();
+    }
+
+    @Test
+    public void testGetRequestWithQueryParamOpenApi301() {
+        assertValidGetRequestWithQueryParam("3.0.1");
+    }
+
+    @Test
+    public void testGetRequestWithQueryParamOpenApi310() {
+        assertValidGetRequestWithQueryParam("3.1.0");
+    }
+
+    @Test
+    public void testGetRequestMissingRequiredQueryParamOpenApi310() {
+        ValidationReport report = runGetRequestWithQueryParam("3.1.0", "");
+        Assert.assertTrue(
+                "Expected validation errors when required query parameter 'waCode' is missing",
+                report.hasErrors());
+    }
+
+    private void assertValidGetRequestWithQueryParam(String openApiVersion) {
+        ValidationReport report = runGetRequestWithQueryParam(openApiVersion, "?waCode=zucchetti001");
+        Assert.assertFalse(
+                "Expected no validation errors for OpenAPI " + openApiVersion + " but got: " + report.getMessages(),
+                report.hasErrors());
+    }
+
+    private ValidationReport runGetRequestWithQueryParam(String openApiVersion, String querySuffix) {
+        String openApiYaml = "openapi: " + openApiVersion + "\n" +
+                "info:\n" +
+                "  title: Phone Numbers API\n" +
+                "  version: 1.0.0\n" +
+                "paths:\n" +
+                "  /phone-numbers:\n" +
+                "    get:\n" +
+                "      parameters:\n" +
+                "        - name: waCode\n" +
+                "          in: query\n" +
+                "          required: true\n" +
+                "          style: form\n" +
+                "          explode: true\n" +
+                "          schema:\n" +
+                "            type: string\n" +
+                "      responses:\n" +
+                "        '200':\n" +
+                "          description: OK\n";
+
+        // Match exact OpenAPIParser + ParseOptions from APIMgtLatencyStatsHandler.java:156-166
+        OpenAPIParser parser = new OpenAPIParser();
+        ParseOptions parseOptions = new ParseOptions();
+        parseOptions.setResolve(true);
+        parseOptions.setResolveFully(true);
+        parseOptions.setResolveCombinators(false);
+        parseOptions.setExplicitObjectSchema(false);
+        OpenAPI openAPI = parser.readContents(openApiYaml, null, parseOptions).getOpenAPI();
+
+        SOAPFactory fac = OMAbstractFactory.getSOAP12Factory();
+        SOAPEnvelope env = fac.createSOAPEnvelope();
+        fac.createSOAPBody(env);
+
+        Mockito.doReturn(env).when(messageContext).getEnvelope();
+        Mockito.when(((Axis2MessageContext) messageContext).getAxis2MessageContext()).thenReturn(axis2MsgContext);
+        Mockito.when(axis2MsgContext.getProperty(PassThroughConstants.MESSAGE_BUILDER_INVOKED)).thenReturn(true);
+        Mockito.when(axis2MsgContext.getProperty(APIMgtGatewayConstants.HTTP_REQUEST_METHOD)).thenReturn("GET");
+        Mockito.when(axis2MsgContext.getProperty(TRANSPORT_HEADERS)).thenReturn(new HashMap<String, String>());
+        Mockito.when(messageContext.getProperty(APIMgtGatewayConstants.HTTP_METHOD)).thenReturn("GET");
+        Mockito.when(messageContext.getProperty(APIMgtGatewayConstants.API_ELECTED_RESOURCE))
+                .thenReturn("/phone-numbers");
+        Mockito.when(messageContext.getProperty(RESTConstants.REST_SUB_REQUEST_PATH))
+                .thenReturn("/phone-numbers" + querySuffix);
+        Mockito.when(messageContext.getProperty(RESTConstants.REST_FULL_REQUEST_PATH))
+                .thenReturn("/v1/phone-numbers" + querySuffix);
+        Mockito.when(messageContext.getProperty(APIMgtGatewayConstants.OPEN_API_STRING)).thenReturn(openApiYaml);
+        Mockito.when(messageContext.getProperty(APIMgtGatewayConstants.OPEN_API_OBJECT)).thenReturn(openAPI);
+
+        Assert.assertTrue(schemaValidator.handleRequest(messageContext));
+
+        ArgumentCaptor<ValidationReport> reportCaptor = ArgumentCaptor.forClass(ValidationReport.class);
+        Mockito.verify(messageContext).setProperty(
+                Mockito.eq(APIMgtGatewayConstants.SCHEMA_VALIDATION_REPORT), reportCaptor.capture());
+        return reportCaptor.getValue();
     }
 
     private void assertValidRequest() {
