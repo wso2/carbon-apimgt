@@ -256,7 +256,7 @@ public class GatewayStartupListener extends AbstractAxis2ConfigurationContextObs
             jmsTransportHandlerForEventHub
                     .subscribeForJmsEvents(APIConstants.TopicNames.TOPIC_THROTTLE_DATA, new JMSMessageListener());
             jmsTransportHandlerForEventHub.subscribeForJmsEvents(APIConstants.TopicNames.TOPIC_ASYNC_WEBHOOKS_DATA,
-                    new GatewayJMSMessageListener());
+                    new GatewayJMSMessageListener(false, true));
             copyTenantArtifacts();
             service.execute(() -> {
                 APILoggerManager.getInstance().initializeAPILoggerList(MultitenantConstants.SUPER_TENANT_DOMAIN_NAME);

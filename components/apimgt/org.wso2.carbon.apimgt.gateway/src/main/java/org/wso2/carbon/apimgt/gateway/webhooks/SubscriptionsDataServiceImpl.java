@@ -55,6 +55,8 @@ public class SubscriptionsDataServiceImpl implements SubscriptionsDataService {
         SubscriptionDataStore dataStore = WebhooksDataHolder.getInstance()
                 .getTenantSubscriptionStore(tenantDomain);
         dataStore.removeSubscriber(subscriptionKey, subscriber);
+        // An unsubscribe frees capacity, so the next subscribe request is checked again by the event hub.
+        dataStore.updateThrottleStatus(subscriber.getAppID() + "_" + apiKey, false);
     }
 
     /**
