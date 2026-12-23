@@ -1,12 +1,12 @@
 /*
- *  Copyright (c) 2005-2011, WSO2 Inc. (http://www.wso2.org) All Rights Reserved.
+ * Copyright (c) (2005-2026), Choreo Labs LLC. (https://choreolabs.com).
  *
- *  WSO2 Inc. licenses this file to you under the Apache License,
- *  Version 2.0 (the "License"); you may not use this file except
- *  in compliance with the License.
- *  You may obtain a copy of the License at
+ * Choreo Labs licenses this file to you under the Apache License,
+ * Version 2.0 (the "License"); you may not use this file except
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
- *    http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
@@ -2652,6 +2652,9 @@ public class ApiMgtDAO {
                 apiSubscription.setSubCreatedStatus(subsCreateState);
                 apiSubscription.setUUID(result.getString("SUB_UUID"));
                 apiSubscription.setTier(new Tier(result.getString("SUB_TIER_ID")));
+                Timestamp subCreatedTime = result.getTimestamp("SUB_CREATED_TIME");
+                apiSubscription.setCreatedTime(
+                        subCreatedTime == null ? null : String.valueOf(subCreatedTime.getTime()));
                 Application applicationObj = new Application(result.getString("APP_UUID"));
                 apiSubscription.setApplication(applicationObj);
                 usage.addApiSubscriptions(apiSubscription);
@@ -2712,6 +2715,9 @@ public class ApiMgtDAO {
                 apiSubscription.setSubCreatedStatus(subsCreateState);
                 apiSubscription.setUUID(result.getString("SUB_UUID"));
                 apiSubscription.setTier(new Tier(result.getString("SUB_TIER_ID")));
+                Timestamp subCreatedTime = result.getTimestamp("SUB_CREATED_TIME");
+                apiSubscription.setCreatedTime(
+                        subCreatedTime == null ? null : String.valueOf(subCreatedTime.getTime()));
                 Application applicationObj = new Application(result.getString("APP_UUID"));
                 apiSubscription.setApplication(applicationObj);
                 usage.addApiSubscriptions(apiSubscription);
@@ -2765,6 +2771,9 @@ public class ApiMgtDAO {
                     apiSubscription.setSubCreatedStatus(subsCreateState);
                     apiSubscription.setUUID(result.getString("SUB_UUID"));
                     apiSubscription.setTier(new Tier(result.getString("SUB_TIER_ID")));
+                    Timestamp subCreatedTime = result.getTimestamp("SUB_CREATED_TIME");
+                    apiSubscription.setCreatedTime(
+                            subCreatedTime == null ? null : String.valueOf(subCreatedTime.getTime()));
                     Application applicationObj = new Application(result.getString("APP_UUID"));
                     apiSubscription.setApplication(applicationObj);
                     usage.addApiSubscriptions(apiSubscription);
