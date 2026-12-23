@@ -56,6 +56,7 @@ public class RevokedJWTTokensRetriever extends TimerTask {
 
     private static final Log log = LogFactory.getLog(RevokedJWTTokensRetriever.class);
     private static final long MAX_RETRY_DELAY = 300000;
+    private static final long DEFAULT_RETRY_DELAY = 1000;
     private static final ScheduledExecutorService retryExecutor =
             Executors.newSingleThreadScheduledExecutor(runnable -> {
                 Thread thread = new Thread(runnable, "RevokedJWTTokensRetriever");
@@ -148,12 +149,26 @@ public class RevokedJWTTokensRetriever extends TimerTask {
         }
         try {
             long nextDelay = retryDelay > 0 ? Math.min(retryDelay * 2, MAX_RETRY_DELAY)
-                    : Math.min(Math.max(getEventHubConfiguration().getInitDelay(), 1), MAX_RETRY_DELAY);
+                    : Math.min(Math.max(getInitialRetryDelay(), 1), MAX_RETRY_DELAY);
             log.info("Retrying revoked JWT tokens retrieval in " + nextDelay + " ms");
             retryExecutor.schedule(new RevokedJWTTokensRetriever(nextDelay), nextDelay, TimeUnit.MILLISECONDS);
         } catch (RuntimeException e) {
             retryScheduled.set(false);
             log.error("Error while scheduling revoked JWT tokens retrieval retry", e);
+        }
+    }
+
+    /**
+     * Reads the configured initial delay, falling back to a default so a missing configuration does not stop
+     * the retries.
+     */
+    private long getInitialRetryDelay() {
+
+        try {
+            return getEventHubConfiguration().getInitDelay();
+        } catch (RuntimeException e) {
+            log.warn("Could not read the event hub init delay, using " + DEFAULT_RETRY_DELAY + " ms", e);
+            return DEFAULT_RETRY_DELAY;
         }
     }
 

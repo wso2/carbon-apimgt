@@ -144,7 +144,8 @@ public class SubscriptionDataStoreTest {
 
         subscriptionDataStore.refreshStore();
         deadline = System.currentTimeMillis() + 15000L;
-        while (subscriptionDataStore.getSubscribers("api1_topic1") != null
+        while ((subscriptionDataStore.getSubscribers("api1_topic1") != null
+                || subscriptionDataStore.getThrottleStatus("app2_api1"))
                 && System.currentTimeMillis() < deadline) {
             Thread.sleep(100);
         }
