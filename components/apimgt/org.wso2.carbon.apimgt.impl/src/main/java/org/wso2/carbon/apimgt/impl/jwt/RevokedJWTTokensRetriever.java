@@ -148,7 +148,7 @@ public class RevokedJWTTokensRetriever extends TimerTask {
         }
         try {
             long nextDelay = retryDelay > 0 ? Math.min(retryDelay * 2, MAX_RETRY_DELAY)
-                    : Math.max(getEventHubConfiguration().getInitDelay(), 1);
+                    : Math.min(Math.max(getEventHubConfiguration().getInitDelay(), 1), MAX_RETRY_DELAY);
             log.info("Retrying revoked JWT tokens retrieval in " + nextDelay + " ms");
             retryExecutor.schedule(new RevokedJWTTokensRetriever(nextDelay), nextDelay, TimeUnit.MILLISECONDS);
         } catch (RuntimeException e) {

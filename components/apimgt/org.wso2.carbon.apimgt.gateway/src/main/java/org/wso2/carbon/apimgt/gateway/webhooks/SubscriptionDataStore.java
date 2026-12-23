@@ -39,6 +39,7 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -60,6 +61,7 @@ public class SubscriptionDataStore {
     private volatile Map<String, Map<String, WebhooksDTO>> subscribersMap;
     private volatile Map<String, Boolean> throttlingStatusMap;
     private List<Consumer<Map<String, Map<String, WebhooksDTO>>>> pendingUpdates;
+    private Map<String, Boolean> pendingThrottleUpdates;
     private ScheduledFuture<?> retryTask;
     private volatile boolean stopped;
     ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor();
@@ -80,6 +82,7 @@ public class SubscriptionDataStore {
     private void initializeStore() {
         this.subscribersMap = new ConcurrentHashMap<>();
         this.throttlingStatusMap = new ConcurrentHashMap<>();
+        this.pendingThrottleUpdates = new HashMap<>();
         // reloadStore reschedules itself until the subscriptions are retrieved successfully
         executor.submit(this::reloadStore);
     }
@@ -115,8 +118,13 @@ public class SubscriptionDataStore {
             retryTask = null;
         }
         // Updates received while the snapshot is fetched are recorded and replayed onto the new map.
+        // Throttle statuses are not part of the snapshot, so the ones received since the last successful
+        // refresh are kept across failed attempts and the older ones are dropped for the event hub to decide again.
         synchronized (this) {
             pendingUpdates = new ArrayList<>();
+            if (pendingThrottleUpdates == null) {
+                pendingThrottleUpdates = new HashMap<>();
+            }
         }
         List<WebhooksDTO> subscriptions = null;
         String responseString = invokeService();
@@ -145,17 +153,19 @@ public class SubscriptionDataStore {
         }
         synchronized (this) {
             Map<String, Map<String, WebhooksDTO>> newSubscribersMap = new ConcurrentHashMap<>();
-            Map<String, Boolean> newThrottlingStatusMap = new ConcurrentHashMap<>(throttlingStatusMap);
+            Map<String, Boolean> newThrottlingStatusMap = new ConcurrentHashMap<>();
             for (WebhooksDTO subscriber : subscriptions) {
                 String subscriptionKey = subscriber.getApiUUID() + "_" + subscriber.getTopicName();
                 String throttleKey = subscriber.getAppID() + "_" + subscriber.getApiUUID();
                 newSubscribersMap.computeIfAbsent(subscriptionKey, k -> new ConcurrentHashMap<>())
                         .put(subscriber.getCallbackURL(), subscriber);
-                newThrottlingStatusMap.putIfAbsent(throttleKey, false);
+                newThrottlingStatusMap.put(throttleKey, false);
             }
             // Replay before publishing so readers never see the snapshot without these updates.
             pendingUpdates.forEach(update -> update.accept(newSubscribersMap));
             pendingUpdates = null;
+            newThrottlingStatusMap.putAll(pendingThrottleUpdates);
+            pendingThrottleUpdates = null;
             this.subscribersMap = newSubscribersMap;
             this.throttlingStatusMap = newThrottlingStatusMap;
         }
@@ -184,6 +194,9 @@ public class SubscriptionDataStore {
      */
     public synchronized void updateThrottleStatus(String key, boolean status) {
         throttlingStatusMap.put(key, status);
+        if (pendingThrottleUpdates != null) {
+            pendingThrottleUpdates.put(key, status);
+        }
     }
 
     /**
@@ -259,6 +272,7 @@ public class SubscriptionDataStore {
             if (statusCode != HttpStatus.SC_OK) {
                 log.error("Failed retrieving webhooks subscription data for tenant: " + tenantDomain
                         + ". Status code: " + statusCode);
+                EntityUtils.consumeQuietly(httpResponse.getEntity());
                 return null;
             }
             return EntityUtils.toString(httpResponse.getEntity(), "UTF-8");

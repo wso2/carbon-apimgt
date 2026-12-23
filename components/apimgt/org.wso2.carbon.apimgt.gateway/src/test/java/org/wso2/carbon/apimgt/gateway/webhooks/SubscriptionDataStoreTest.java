@@ -100,4 +100,56 @@ public class SubscriptionDataStoreTest {
         Assert.assertEquals("http://localhost/callback", subscribers.get(0).getCallbackURL());
         Assert.assertTrue(subscriptionDataStore.getThrottleStatus("app1_api1"));
     }
+
+    @Test
+    public void testRefreshDropsThrottleStatusSetBeforeRefresh() throws Exception {
+        String content = "{\"list\":[{\"apiUUID\":\"api1\",\"appID\":\"app1\",\"topicName\":\"topic1\"," +
+                "\"callbackURL\":\"http://localhost/callback\"}]}";
+        EventHubConfigurationDto eventHubConfigurationDto = new EventHubConfigurationDto();
+        eventHubConfigurationDto.setUsername("admin");
+        eventHubConfigurationDto.setPassword("admin".toCharArray());
+        eventHubConfigurationDto.setEnabled(true);
+        eventHubConfigurationDto.setServiceUrl("http://localhost:18084");
+        PowerMockito.mockStatic(WebhooksUtils.class);
+        BDDMockito.given(WebhooksUtils.getEventHubConfiguration()).willReturn(eventHubConfigurationDto);
+
+        // The initial load returns one subscription and the refresh returns none, as it was removed elsewhere
+        BasicHttpEntity httpEntity = new BasicHttpEntity();
+        httpEntity.setContent(new ByteArrayInputStream(content.getBytes()));
+        CloseableHttpResponse httpResponse = Mockito.mock(CloseableHttpResponse.class);
+        Mockito.when(httpResponse.getStatusLine()).thenReturn(
+                new BasicStatusLine(HttpVersion.HTTP_1_1, HttpStatus.SC_OK, "OK"));
+        Mockito.when(httpResponse.getEntity()).thenReturn(httpEntity);
+        BasicHttpEntity emptyEntity = new BasicHttpEntity();
+        emptyEntity.setContent(new ByteArrayInputStream("{\"list\":[]}".getBytes()));
+        CloseableHttpResponse emptyResponse = Mockito.mock(CloseableHttpResponse.class);
+        Mockito.when(emptyResponse.getStatusLine()).thenReturn(
+                new BasicStatusLine(HttpVersion.HTTP_1_1, HttpStatus.SC_OK, "OK"));
+        Mockito.when(emptyResponse.getEntity()).thenReturn(emptyEntity);
+        HttpClient httpClient = Mockito.mock(HttpClient.class);
+        Mockito.when(httpClient.execute(Mockito.any(HttpGet.class))).thenReturn(httpResponse)
+                .thenReturn(emptyResponse);
+        PowerMockito.mockStatic(APIUtil.class);
+        BDDMockito.given(APIUtil.getHttpClient(Mockito.anyInt(), Mockito.anyString())).willReturn(httpClient);
+
+        SubscriptionDataStore subscriptionDataStore = new SubscriptionDataStore("carbon.super");
+        long deadline = System.currentTimeMillis() + 15000L;
+        while (subscriptionDataStore.getSubscribers("api1_topic1") == null
+                && System.currentTimeMillis() < deadline) {
+            Thread.sleep(100);
+        }
+        Assert.assertNotNull(subscriptionDataStore.getSubscribers("api1_topic1"));
+        subscriptionDataStore.updateThrottleStatus("app2_api1", true);
+        Assert.assertTrue(subscriptionDataStore.getThrottleStatus("app2_api1"));
+
+        subscriptionDataStore.refreshStore();
+        deadline = System.currentTimeMillis() + 15000L;
+        while (subscriptionDataStore.getSubscribers("api1_topic1") != null
+                && System.currentTimeMillis() < deadline) {
+            Thread.sleep(100);
+        }
+        subscriptionDataStore.shutdown();
+        Assert.assertNull(subscriptionDataStore.getSubscribers("api1_topic1"));
+        Assert.assertFalse(subscriptionDataStore.getThrottleStatus("app2_api1"));
+    }
 }
