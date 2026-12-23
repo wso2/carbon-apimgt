@@ -1,12 +1,12 @@
 /*
- *  Copyright (c), WSO2 Inc. (http://www.wso2.org) All Rights Reserved.
+ * Copyright (c) 2017-2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- *  WSO2 Inc. licenses this file to you under the Apache License,
- *  Version 2.0 (the "License"); you may not use this file except
- *  in compliance with the License.
- *  You may obtain a copy of the License at
+ * Choreo Labs licenses this file to you under the Apache License,
+ * Version 2.0 (the "License"); you may not use this file except
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
- *    http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
@@ -38,6 +38,7 @@ import org.powermock.core.classloader.annotations.PowerMockIgnore;
 import org.powermock.core.classloader.annotations.PrepareForTest;
 import org.powermock.core.classloader.annotations.SuppressStaticInitializationFor;
 import org.powermock.modules.junit4.PowerMockRunner;
+import org.powermock.reflect.Whitebox;
 import org.wso2.carbon.apimgt.api.APIManagementException;
 import org.wso2.carbon.apimgt.api.BlockConditionNotFoundException;
 import org.wso2.carbon.apimgt.api.ExceptionCodes;
@@ -67,6 +68,7 @@ import org.wso2.carbon.apimgt.api.model.LLMProvider;
 import org.wso2.carbon.apimgt.api.model.OperationPolicy;
 import org.wso2.carbon.apimgt.api.model.OperationPolicyData;
 import org.wso2.carbon.apimgt.api.model.OperationPolicySpecification;
+import org.wso2.carbon.apimgt.api.model.Scope;
 import org.wso2.carbon.apimgt.api.model.SubscribedAPI;
 import org.wso2.carbon.apimgt.api.model.Subscriber;
 import org.wso2.carbon.apimgt.api.model.URITemplate;
@@ -142,6 +144,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -2711,5 +2714,59 @@ public class APIProviderImplTest {
                 createAIConfiguration("OpenAIX", VALID_LLM_PROVIDER_API_VERSION, VALID_LLM_PROVIDER_ID)));
         assertAIConfigurationAccepted(createAIAPI("ProviderNameOnlyWithIdAPI",
                 createAIConfiguration(VALID_LLM_PROVIDER_NAME, null, VALID_LLM_PROVIDER_ID)));
+    }
+
+    @Test
+    public void testValidateKeyManagerScopesListsKeyManagerScopesOnce() throws Exception {
+        APIProviderImplWrapper apiProvider = new APIProviderImplWrapper(apimgtDAO, scopesDAO);
+        useKeyManagerForScopeValidation();
+        Mockito.when(keyManager.getAllScopes()).thenReturn(Collections.singletonMap("other_scope", new Scope()));
+
+        Whitebox.invokeMethod(apiProvider, "validateKeyManagerScopes",
+                apiWithLocalScopes("scope1", "scope2", "scope3"), "carbon.super");
+
+        Mockito.verify(keyManager, Mockito.times(3)).isScopeExists(Mockito.anyString());
+        Mockito.verify(keyManager, Mockito.times(1)).getAllScopes();
+    }
+
+    @Test
+    public void testValidateKeyManagerScopesRejectsScopeRegisteredInKeyManager() throws Exception {
+        APIProviderImplWrapper apiProvider = new APIProviderImplWrapper(apimgtDAO, scopesDAO);
+        useKeyManagerForScopeValidation();
+        Mockito.when(keyManager.getAllScopes()).thenReturn(Collections.singletonMap("scope2", new Scope()));
+
+        try {
+            Whitebox.invokeMethod(apiProvider, "validateKeyManagerScopes",
+                    apiWithLocalScopes("scope1", "scope2", "scope3"), "carbon.super");
+            Assert.fail("Expected the scope registered in the Key Manager to be rejected");
+        } catch (APIManagementException e) {
+            Assert.assertEquals(ExceptionCodes.SCOPE_ALREADY_REGISTERED.getErrorCode(),
+                    e.getErrorHandler().getErrorCode());
+            Assert.assertTrue(e.getErrorHandler().getErrorDescription().contains("scope2"));
+        }
+        Mockito.verify(keyManager, Mockito.times(1)).getAllScopes();
+    }
+
+    private void useKeyManagerForScopeValidation() {
+        PowerMockito.when(ApiMgtDAO.getInstance()).thenReturn(apimgtDAO);
+        KeyManagerDto keyManagerDto = new KeyManagerDto();
+        keyManagerDto.setName("default");
+        keyManagerDto.setKeyManager(keyManager);
+        PowerMockito.when(KeyManagerHolder.getGlobalAndTenantKeyManagers("carbon.super"))
+                .thenReturn(Collections.singletonMap("default", keyManagerDto));
+    }
+
+    private API apiWithLocalScopes(String... scopeKeys) {
+        API api = new API(new APIIdentifier("admin", "TestAPI", "1.0.0"));
+        api.setUuid(UUID.randomUUID().toString());
+        api.setOrganization("carbon.super");
+        URITemplate uriTemplate = new URITemplate();
+        for (String scopeKey : scopeKeys) {
+            Scope scope = new Scope();
+            scope.setKey(scopeKey);
+            uriTemplate.setScopes(scope);
+        }
+        api.setUriTemplates(Collections.singleton(uriTemplate));
+        return api;
     }
 }
