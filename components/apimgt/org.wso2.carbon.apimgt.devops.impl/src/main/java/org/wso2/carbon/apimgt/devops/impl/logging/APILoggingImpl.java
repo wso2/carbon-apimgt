@@ -20,8 +20,10 @@
 
 package org.wso2.carbon.apimgt.devops.impl.logging;
 
+import org.json.simple.JSONObject;
 import org.wso2.carbon.apimgt.api.APIManagementException;
 import org.wso2.carbon.apimgt.api.ExceptionCodes;
+import org.wso2.carbon.apimgt.api.model.APIInfo;
 import org.wso2.carbon.apimgt.impl.APIConstants;
 import org.wso2.carbon.apimgt.impl.dao.ApiMgtDAO;
 import org.wso2.carbon.apimgt.impl.dao.LoggingMgtDAO;
@@ -46,7 +48,8 @@ public class APILoggingImpl {
 
     public void addUpdateAPILogger(String tenantId, String apiId, String logLevel, String resourceMethod,
                                    String resourcePath) throws APIManagementException {
-        if (apiMgtDAO.getAPIInfoByUUID(apiId) == null) {
+        APIInfo apiInfo = apiMgtDAO.getAPIInfoByUUID(apiId);
+        if (apiInfo == null) {
             throw new APIManagementException("API not found.",
                     ExceptionCodes.from(ExceptionCodes.API_NOT_FOUND, apiId));
         }
@@ -54,10 +57,12 @@ public class APILoggingImpl {
             throw new APIManagementException(INVALID_LOGGING_PERMISSION,
                     ExceptionCodes.from(ExceptionCodes.INVALID_PERMISSION));
         }
+        String apiContext;
         if (resourceMethod != null && resourcePath != null) {
             boolean isAPIResourceExists = LoggingMgtDAO.getInstance().checkAPILoggerPerResourceAvailable(tenantId,
                     apiId, resourceMethod.toUpperCase(), resourcePath);
             if (isAPIResourceExists) {
+                apiContext = apiMgtDAO.getAPIContext(apiId);
                 LoggingMgtDAO.getInstance().addAPILoggerPerResource(tenantId, apiId, logLevel,
                         resourceMethod.toUpperCase(), resourcePath);
             } else {
@@ -67,6 +72,7 @@ public class APILoggingImpl {
         } else if (resourceMethod == null && resourcePath == null) {
             boolean isAPIExists = LoggingMgtDAO.getInstance().checkIfAPIExists(tenantId, apiId);
             if (isAPIExists) {
+                apiContext = apiMgtDAO.getAPIContext(apiId);
                 LoggingMgtDAO.getInstance().addAPILogger(tenantId, apiId, logLevel);
             } else {
                 throw new APIManagementException(LOGGING_API_MISSING_DATA,
@@ -77,13 +83,34 @@ public class APILoggingImpl {
                     ExceptionCodes.from(ExceptionCodes.LOGGING_API_MISSING_DATA));
         }
 
-        publishLogAPIData(tenantId, apiId, logLevel, resourceMethod, resourcePath);
+        publishLogAPIData(tenantId, apiId, logLevel, resourceMethod, resourcePath, apiContext);
+        logAPILogLevelChange(apiInfo, tenantId, apiId, logLevel, resourceMethod, resourcePath);
+    }
+
+    /**
+     * Writes an audit log entry for a per-API or per-resource log level change.
+     */
+    private void logAPILogLevelChange(APIInfo apiInfo, String tenantId, String apiId, String logLevel,
+                                      String resourceMethod, String resourcePath) {
+        JSONObject logObject = new JSONObject();
+        logObject.put(APIConstants.AuditLogConstants.API_ID, apiId);
+        logObject.put(APIConstants.AuditLogConstants.NAME, apiInfo.getName());
+        logObject.put(APIConstants.AuditLogConstants.VERSION, apiInfo.getVersion());
+        logObject.put(APIConstants.AuditLogConstants.CONTEXT, apiInfo.getContext());
+        logObject.put(APIConstants.AuditLogConstants.API_ORGANIZATION, tenantId);
+        logObject.put(APIConstants.AuditLogConstants.API_LOG_LEVEL, logLevel);
+        if (resourceMethod != null && resourcePath != null) {
+            logObject.put(APIConstants.AuditLogConstants.API_RESOURCE_METHOD, resourceMethod.toUpperCase());
+            logObject.put(APIConstants.AuditLogConstants.API_RESOURCE_PATH, resourcePath);
+        }
+        APIUtil.logAuditMessage(APIConstants.AuditLogConstants.API, logObject.toString(),
+                APIConstants.AuditLogConstants.LOG_LEVEL_CHANGED, RestApiCommonUtil.getLoggedInUsername());
     }
 
     private void publishLogAPIData(String tenantId, String apiId, String logLevel, String resourceMethod,
-            String resourcePath) throws APIManagementException {
+            String resourcePath, String apiContext) {
         APIEvent apiEvent = new APIEvent(apiId, logLevel, APIConstants.EventType.UDATE_API_LOG_LEVEL.name(),
-                apiMgtDAO.getAPIContext(apiId), resourceMethod, resourcePath);
+                apiContext, resourceMethod, resourcePath);
         APIUtil.sendNotification(apiEvent, APIConstants.NotifierType.API.name());
     }
 

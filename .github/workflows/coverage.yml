@@ -74,6 +74,8 @@ jobs:
   v2-build-images:
     needs: build-carbon
     runs-on: codebuild-wso2_carbon-apimgt-${{ github.run_id }}-${{ github.run_attempt }}
+    outputs:
+      product-apim-sha: ${{ steps.product-apim-checkout.outputs.commit }}
     env:
       V2_DIR: product-apim/all-in-one-apim/modules/integration-v2
     steps:
@@ -81,7 +83,9 @@ jobs:
         run: hostname
       - name: Fix host entry
         run: sudo echo "127.0.0.1 $(hostname)" | sudo tee -a /etc/hosts
+      # The test jobs check out this commit, so their sources match the images and staging built here.
       - name: Checkout Product-APIM
+        id: product-apim-checkout
         uses: actions/checkout@v7
         with:
           repository: wso2/product-apim
@@ -188,7 +192,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: wso2/product-apim
-          ref: refs/heads/master
+          ref: ${{ needs.v2-build-images.outputs.product-apim-sha }}
           fetch-depth: '10'
           path: product-apim
       - name: Set up JDK 21
