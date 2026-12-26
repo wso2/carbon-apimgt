@@ -20,7 +20,7 @@
     <parent>
         <artifactId>apimgt</artifactId>
         <groupId>org.wso2.carbon.apimgt</groupId>
-        <version>9.34.28-SNAPSHOT</version>
+        <version>9.34.36-SNAPSHOT</version>
     </parent>
     <artifactId>org.wso2.carbon.apimgt.healthcheck</artifactId>
     <modelVersion>4.0.0</modelVersion>
@@ -30,7 +30,8 @@
         OSGi bundle providing carbon-health-check HealthChecker implementations for API Manager
         components. Currently includes TMHealthChecker, which probes the Traffic Manager's
         throttle event receiver (9611/9711) and message broker (5672/8672), resolved from the
-        [apim.throttling] configuration.
+        checker's own [[health_checker]] properties (receiver.urls, receiver.auth.urls,
+        broker.urls).
     </description>
 
     <properties>
