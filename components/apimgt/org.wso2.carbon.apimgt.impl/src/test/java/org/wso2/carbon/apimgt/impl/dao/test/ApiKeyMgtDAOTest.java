@@ -54,7 +54,7 @@ import org.wso2.carbon.apimgt.impl.utils.APIMgtDBUtil;
 
 /**
  * Tests that a regenerated API key keeps its place in the API key lists. Regenerating a key revokes the old row and
- * adds a new one with the same name.
+ * adds a new one with the same name. Keys with the same name are sorted by created time.
  */
 @RunWith(PowerMockRunner.class)
 public class ApiKeyMgtDAOTest {
@@ -116,6 +116,29 @@ public class ApiKeyMgtDAOTest {
                 getNames(apiKeyMgtDAO.getAPIKeyAssociations(applicationUuid, KEY_TYPE, ORGANIZATION, USER)));
     }
 
+    @Test
+    public void testKeysWithSameNameAreSortedByCreatedTimeInApiKeyList() throws Exception {
+        List<String> expectedOrder = addKeysWithSameName(apiUuid, null);
+
+        Assert.assertEquals(expectedOrder, getIds(apiKeyMgtDAO.getAPIKeys(apiUuid, USER)));
+    }
+
+    @Test
+    public void testKeysWithSameNameAreSortedByCreatedTimeInApplicationKeyList() throws Exception {
+        List<String> expectedOrder = addKeysWithSameName(null, applicationUuid);
+
+        Assert.assertEquals(expectedOrder,
+                getIds(apiKeyMgtDAO.getAPIKeys(applicationUuid, KEY_TYPE, ORGANIZATION, USER)));
+    }
+
+    @Test
+    public void testKeysWithSameNameAreSortedByCreatedTimeInAssociatedKeyList() throws Exception {
+        List<String> expectedOrder = addKeysWithSameName(apiUuid, applicationUuid);
+
+        Assert.assertEquals(expectedOrder,
+                getIds(apiKeyMgtDAO.getAPIKeyAssociations(applicationUuid, KEY_TYPE, ORGANIZATION, USER)));
+    }
+
     private void addKeysAndRegenerateFirst(String apiId, String applicationId) throws Exception {
         String firstKeyId = addKey("key-a", apiId, applicationId);
         addKey("key-b", apiId, applicationId);
@@ -125,7 +148,19 @@ public class ApiKeyMgtDAOTest {
         addKey("key-a", apiId, applicationId);
     }
 
+    // Adds the newer key first, so sorting only by name does not give the expected order
+    private List<String> addKeysWithSameName(String apiId, String applicationId) throws Exception {
+        long createdTime = System.currentTimeMillis();
+        String newerKeyId = addKey("key-a", apiId, applicationId, createdTime + 1000L);
+        String olderKeyId = addKey("key-a", apiId, applicationId, createdTime);
+        return Arrays.asList(olderKeyId, newerKeyId);
+    }
+
     private String addKey(String name, String apiId, String applicationId) throws Exception {
+        return addKey(name, apiId, applicationId, System.currentTimeMillis() + keyCount * 1000L);
+    }
+
+    private String addKey(String name, String apiId, String applicationId, long createdTime) throws Exception {
         keyCount++;
         // Ids grow with each key, so the regenerated key is last both by insertion and by primary key
         String keyId = keyCount + "-" + UUID.randomUUID();
@@ -135,7 +170,7 @@ public class ApiKeyMgtDAOTest {
         key.setKeyType(KEY_TYPE);
         key.setApiKeyProperties(Collections.emptyMap());
         key.setAuthUser(USER);
-        key.setCreatedTime(System.currentTimeMillis() + keyCount * 1000L);
+        key.setCreatedTime(createdTime);
         key.setValidityPeriod(-1);
         key.setApiId(apiId);
         key.setApplicationId(applicationId);
@@ -145,6 +180,10 @@ public class ApiKeyMgtDAOTest {
 
     private List<String> getNames(List<APIKeyInfo> keys) {
         return keys.stream().map(APIKeyInfo::getKeyName).collect(Collectors.toList());
+    }
+
+    private List<String> getIds(List<APIKeyInfo> keys) {
+        return keys.stream().map(APIKeyInfo::getKeyUUID).collect(Collectors.toList());
     }
 
     private String addApi() throws SQLException {
@@ -186,9 +225,7 @@ public class ApiKeyMgtDAOTest {
 
     private static void initializeDatabase(String configFilePath) {
 
-        InputStream in;
-        try {
-            in = FileUtils.openInputStream(new File(configFilePath));
+        try (InputStream in = FileUtils.openInputStream(new File(configFilePath))) {
             StAXOMBuilder builder = new StAXOMBuilder(in);
             String dataSource = builder.getDocumentElement().getFirstChildWithName(new QName("DataSourceName")).
                     getText();
