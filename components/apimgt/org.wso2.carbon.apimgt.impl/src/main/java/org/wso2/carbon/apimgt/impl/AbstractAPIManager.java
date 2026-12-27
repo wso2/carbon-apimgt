@@ -1,20 +1,20 @@
 /*
-*  Copyright (c) 2005-2011, WSO2 Inc. (http://www.wso2.org) All Rights Reserved.
-*
-*  WSO2 Inc. licenses this file to you under the Apache License,
-*  Version 2.0 (the "License"); you may not use this file except
-*  in compliance with the License.
-*  You may obtain a copy of the License at
-*
-*    http://www.apache.org/licenses/LICENSE-2.0
-*
-* Unless required by applicable law or agreed to in writing,
-* software distributed under the License is distributed on an
-* "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
-* KIND, either express or implied.  See the License for the
-* specific language governing permissions and limitations
-* under the License.
-*/
+ * Copyright (c) 2005-2026, Choreo Labs LLC. (https://choreolabs.com).
+ *
+ * Choreo Labs licenses this file to you under the Apache License,
+ * Version 2.0 (the "License"); you may not use this file except
+ * in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
 
 package org.wso2.carbon.apimgt.impl;
 
@@ -568,6 +568,27 @@ public abstract class AbstractAPIManager implements APIManager {
         if (log.isDebugEnabled()) {
             log.debug("Checking if scope key '" + scopeKey + "' exists in any Key Manager for tenant: " + tenantDomain);
         }
+        boolean scopeKeyExists = getScopeKeysExistInKeyManager(Collections.singleton(scopeKey), tenantDomain)
+                .contains(scopeKey);
+        if (!scopeKeyExists && log.isDebugEnabled()) {
+            log.debug("Scope key '" + scopeKey + "' does not exist in any Key Manager for tenant: " + tenantDomain);
+        }
+        return scopeKeyExists;
+    }
+
+    /**
+     * Returns the given scope keys that are already defined in any of the tenant's Key Managers.
+     *
+     * @param scopeKeys    candidate scope keys
+     * @param tenantDomain tenant domain
+     * @return the candidate scope keys that already exist in a Key Manager
+     */
+    protected Set<String> getScopeKeysExistInKeyManager(Set<String> scopeKeys, String tenantDomain) {
+
+        Set<String> existingScopeKeys = new HashSet<>();
+        if (scopeKeys == null || scopeKeys.isEmpty()) {
+            return existingScopeKeys;
+        }
         Map<String, KeyManagerDto> tenantKeyManagers = KeyManagerHolder.getGlobalAndTenantKeyManagers(tenantDomain);
         for (Map.Entry<String, KeyManagerDto> keyManagerDtoEntry : tenantKeyManagers.entrySet()) {
             KeyManager keyManager = keyManagerDtoEntry.getValue().getKeyManager();
@@ -575,36 +596,50 @@ public abstract class AbstractAPIManager implements APIManager {
                 log.warn("Key Manager instance is null for: " + keyManagerDtoEntry.getKey());
                 continue;
             }
-            boolean scopeExistsInKeyManager = false;
-
-            try {
-                scopeExistsInKeyManager = keyManager.isScopeExists(scopeKey);
-            } catch (APIManagementException e) {
-                log.error("Error while checking for scope key in Key Manager: "
-                        + keyManagerDtoEntry.getKey(), e);
-            }
-
-            if (!scopeExistsInKeyManager) {
+            Set<String> scopeKeysToList = new HashSet<>();
+            for (String scopeKey : scopeKeys) {
+                if (existingScopeKeys.contains(scopeKey)) {
+                    continue;
+                }
+                boolean scopeExistsInKeyManager = false;
                 try {
-                    Map<String, Scope> allScopes = keyManager.getAllScopes();
-                    scopeExistsInKeyManager = allScopes != null && allScopes.containsKey(scopeKey);
+                    scopeExistsInKeyManager = keyManager.isScopeExists(scopeKey);
                 } catch (APIManagementException e) {
-                    log.warn("Error while listing scopes from Key Manager: " + keyManagerDtoEntry.getKey(), e);
+                    log.error("Error while checking for scope key in Key Manager: "
+                            + keyManagerDtoEntry.getKey(), e);
+                }
+                if (scopeExistsInKeyManager) {
+                    logScopeKeyInKeyManager(scopeKey, keyManagerDtoEntry.getKey());
+                    existingScopeKeys.add(scopeKey);
+                } else {
+                    scopeKeysToList.add(scopeKey);
                 }
             }
-            if (scopeExistsInKeyManager) {
-                if (log.isDebugEnabled()) {
-                    log.debug("Scope key '" + scopeKey + "' is already defined in Key Manager: "
-                            + keyManagerDtoEntry.getKey());
-                }
-                return true;
-
+            if (scopeKeysToList.isEmpty()) {
+                continue;
             }
-            if (log.isDebugEnabled()) {
-                log.debug("Scope key '" + scopeKey + "' does not exist in any Key Manager for tenant: " + tenantDomain);
+            try {
+                Map<String, Scope> allScopes = keyManager.getAllScopes();
+                if (allScopes != null) {
+                    for (String scopeKey : scopeKeysToList) {
+                        if (allScopes.containsKey(scopeKey)) {
+                            logScopeKeyInKeyManager(scopeKey, keyManagerDtoEntry.getKey());
+                            existingScopeKeys.add(scopeKey);
+                        }
+                    }
+                }
+            } catch (APIManagementException e) {
+                log.warn("Error while listing scopes from Key Manager: " + keyManagerDtoEntry.getKey(), e);
             }
         }
-        return false;
+        return existingScopeKeys;
+    }
+
+    private void logScopeKeyInKeyManager(String scopeKey, String keyManagerName) {
+
+        if (log.isDebugEnabled()) {
+            log.debug("Scope key '" + scopeKey + "' is already defined in Key Manager: " + keyManagerName);
+        }
     }
 
     /**

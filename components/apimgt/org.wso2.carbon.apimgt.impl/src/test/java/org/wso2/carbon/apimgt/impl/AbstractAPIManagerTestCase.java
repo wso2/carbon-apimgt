@@ -1,20 +1,20 @@
 /*
-*  Copyright (c) 2017, WSO2 Inc. (http://www.wso2.org) All Rights Reserved.
-*
-*  WSO2 Inc. licenses this file to you under the Apache License,
-*  Version 2.0 (the "License"); you may not use this file except
-*  in compliance with the License.
-*  You may obtain a copy of the License at
-*
-*    http://www.apache.org/licenses/LICENSE-2.0
-*
-* Unless required by applicable law or agreed to in writing,
-* software distributed under the License is distributed on an
-* "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
-* KIND, either express or implied.  See the License for the
-* specific language governing permissions and limitations
-* under the License.
-*/
+ * Copyright (c) 2017-2026, Choreo Labs LLC. (https://choreolabs.com).
+ *
+ * Choreo Labs licenses this file to you under the Apache License,
+ * Version 2.0 (the "License"); you may not use this file except
+ * in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
 
 package org.wso2.carbon.apimgt.impl;
 
@@ -828,5 +828,153 @@ public class AbstractAPIManagerTestCase {
                 SAMPLE_RESOURCE_ID)).thenReturn(asyncDefinition);
 
         Assert.assertEquals(abstractAPIManager.getAsyncAPIDefinition(SAMPLE_RESOURCE_ID, SAMPLE_TENANT_DOMAIN), asyncDefinition);
+    }
+
+    @Test
+    public void testIsScopeKeyExistInKeyManagerListsScopesOnce() throws APIManagementException {
+        AbstractAPIManager abstractAPIManager = new AbstractAPIManagerWrapper(apiMgtDAO);
+        useGlobalAndTenantKeyManager();
+        Mockito.when(keyManager.isScopeExists("listed_scope")).thenReturn(false);
+        Mockito.when(keyManager.getAllScopes()).thenReturn(Collections.singletonMap("listed_scope", new Scope()));
+
+        Assert.assertTrue(abstractAPIManager.isScopeKeyExistInKeyManager("listed_scope", SAMPLE_TENANT_DOMAIN));
+        Mockito.verify(keyManager, Mockito.times(1)).getAllScopes();
+    }
+
+    @Test
+    public void testIsScopeKeyExistInKeyManagerForNewScopeListsScopesOnce() throws APIManagementException {
+        AbstractAPIManager abstractAPIManager = new AbstractAPIManagerWrapper(apiMgtDAO);
+        useGlobalAndTenantKeyManager();
+        Mockito.when(keyManager.isScopeExists("new_scope")).thenReturn(false);
+        Mockito.when(keyManager.getAllScopes()).thenReturn(Collections.singletonMap("other_scope", new Scope()));
+
+        Assert.assertFalse(abstractAPIManager.isScopeKeyExistInKeyManager("new_scope", SAMPLE_TENANT_DOMAIN));
+        Mockito.verify(keyManager, Mockito.times(1)).getAllScopes();
+    }
+
+    @Test
+    public void testIsScopeKeyExistInKeyManagerWithNullScopeList() throws APIManagementException {
+        AbstractAPIManager abstractAPIManager = new AbstractAPIManagerWrapper(apiMgtDAO);
+        useGlobalAndTenantKeyManager();
+        Mockito.when(keyManager.isScopeExists("new_scope")).thenReturn(false);
+        Mockito.when(keyManager.getAllScopes()).thenReturn(null);
+
+        Assert.assertFalse(abstractAPIManager.isScopeKeyExistInKeyManager("new_scope", SAMPLE_TENANT_DOMAIN));
+        Mockito.verify(keyManager, Mockito.times(1)).getAllScopes();
+    }
+
+    @Test
+    public void testIsScopeKeyExistInKeyManagerDoesNotListScopesWhenScopeExists() throws APIManagementException {
+        AbstractAPIManager abstractAPIManager = new AbstractAPIManagerWrapper(apiMgtDAO);
+        useGlobalAndTenantKeyManager();
+        Mockito.when(keyManager.isScopeExists("existing_scope")).thenReturn(true);
+
+        Assert.assertTrue(abstractAPIManager.isScopeKeyExistInKeyManager("existing_scope", SAMPLE_TENANT_DOMAIN));
+        Mockito.verify(keyManager, Mockito.never()).getAllScopes();
+    }
+
+    @Test
+    public void testGetScopeKeysExistInKeyManagerListsScopesOnce() throws APIManagementException {
+        AbstractAPIManager abstractAPIManager = new AbstractAPIManagerWrapper(apiMgtDAO);
+        useGlobalAndTenantKeyManager();
+        Mockito.when(keyManager.isScopeExists("scope1")).thenReturn(true);
+        Mockito.when(keyManager.getAllScopes()).thenReturn(Collections.singletonMap("scope2", new Scope()));
+
+        Set<String> existingScopeKeys = abstractAPIManager.getScopeKeysExistInKeyManager(
+                new HashSet<>(Arrays.asList("scope1", "scope2", "scope3")), SAMPLE_TENANT_DOMAIN);
+
+        Assert.assertEquals(new HashSet<>(Arrays.asList("scope1", "scope2")), existingScopeKeys);
+        Mockito.verify(keyManager, Mockito.times(1)).getAllScopes();
+    }
+
+    @Test
+    public void testGetScopeKeysExistInKeyManagerDoesNotListScopesWhenAllExist() throws APIManagementException {
+        AbstractAPIManager abstractAPIManager = new AbstractAPIManagerWrapper(apiMgtDAO);
+        useGlobalAndTenantKeyManager();
+        Mockito.when(keyManager.isScopeExists(Mockito.anyString())).thenReturn(true);
+
+        Set<String> existingScopeKeys = abstractAPIManager.getScopeKeysExistInKeyManager(
+                new HashSet<>(Arrays.asList("scope1", "scope2")), SAMPLE_TENANT_DOMAIN);
+
+        Assert.assertEquals(2, existingScopeKeys.size());
+        Mockito.verify(keyManager, Mockito.never()).getAllScopes();
+    }
+
+    @Test
+    public void testGetScopeKeysExistInKeyManagerSkipsKeysFoundInAnotherKeyManager() throws APIManagementException {
+        AbstractAPIManager abstractAPIManager = new AbstractAPIManagerWrapper(apiMgtDAO);
+        KeyManager otherKeyManager = Mockito.mock(KeyManager.class);
+        Map<String, KeyManagerDto> keyManagers = new LinkedHashMap<>();
+        keyManagers.put("default", keyManagerDto("default", keyManager));
+        keyManagers.put("other", keyManagerDto("other", otherKeyManager));
+        PowerMockito.when(KeyManagerHolder.getGlobalAndTenantKeyManagers(SAMPLE_TENANT_DOMAIN)).thenReturn(keyManagers);
+        Mockito.when(keyManager.isScopeExists("scope1")).thenReturn(true);
+        Mockito.when(otherKeyManager.getAllScopes()).thenReturn(Collections.singletonMap("scope2", new Scope()));
+
+        Set<String> existingScopeKeys = abstractAPIManager.getScopeKeysExistInKeyManager(
+                new HashSet<>(Arrays.asList("scope1", "scope2")), SAMPLE_TENANT_DOMAIN);
+
+        Assert.assertEquals(new HashSet<>(Arrays.asList("scope1", "scope2")), existingScopeKeys);
+        Mockito.verify(otherKeyManager, Mockito.never()).isScopeExists("scope1");
+        Mockito.verify(keyManager, Mockito.times(1)).getAllScopes();
+        Mockito.verify(otherKeyManager, Mockito.times(1)).getAllScopes();
+    }
+
+    @Test
+    public void testGetScopeKeysExistInKeyManagerWithNoScopeKeys() throws APIManagementException {
+        AbstractAPIManager abstractAPIManager = new AbstractAPIManagerWrapper(apiMgtDAO);
+        useGlobalAndTenantKeyManager();
+
+        Assert.assertTrue(abstractAPIManager.getScopeKeysExistInKeyManager(Collections.emptySet(),
+                SAMPLE_TENANT_DOMAIN).isEmpty());
+        Assert.assertTrue(abstractAPIManager.getScopeKeysExistInKeyManager(null, SAMPLE_TENANT_DOMAIN).isEmpty());
+        Mockito.verify(keyManager, Mockito.never()).isScopeExists(Mockito.anyString());
+        Mockito.verify(keyManager, Mockito.never()).getAllScopes();
+    }
+
+    @Test
+    public void testGetScopeKeysExistInKeyManagerWhenListingFails() throws APIManagementException {
+        AbstractAPIManager abstractAPIManager = new AbstractAPIManagerWrapper(apiMgtDAO);
+        useGlobalAndTenantKeyManager();
+        Mockito.when(keyManager.isScopeExists("scope1")).thenReturn(true);
+        Mockito.when(keyManager.getAllScopes()).thenThrow(new APIManagementException("listing failed"));
+
+        Set<String> existingScopeKeys = abstractAPIManager.getScopeKeysExistInKeyManager(
+                new HashSet<>(Arrays.asList("scope1", "scope2")), SAMPLE_TENANT_DOMAIN);
+
+        Assert.assertEquals(Collections.singleton("scope1"), existingScopeKeys);
+    }
+
+    @Test
+    public void testGetScopeKeysExistInKeyManagerWhenScopeCheckFails() throws APIManagementException {
+        AbstractAPIManager abstractAPIManager = new AbstractAPIManagerWrapper(apiMgtDAO);
+        useGlobalAndTenantKeyManager();
+        Mockito.when(keyManager.isScopeExists("scope1")).thenThrow(new APIManagementException("check failed"));
+        Map<String, Scope> allScopes = new HashMap<>();
+        allScopes.put("scope1", new Scope());
+        allScopes.put("scope2", new Scope());
+        Mockito.when(keyManager.getAllScopes()).thenReturn(allScopes);
+
+        Set<String> existingScopeKeys = abstractAPIManager.getScopeKeysExistInKeyManager(
+                new HashSet<>(Arrays.asList("scope1", "scope2")), SAMPLE_TENANT_DOMAIN);
+
+        // A key whose check failed in a Key Manager is still looked up in its scope list.
+        Assert.assertEquals(new HashSet<>(Arrays.asList("scope1", "scope2")), existingScopeKeys);
+        Mockito.verify(keyManager, Mockito.times(1)).getAllScopes();
+    }
+
+    private KeyManagerDto keyManagerDto(String name, KeyManager keyManager) {
+        KeyManagerDto keyManagerDto = new KeyManagerDto();
+        keyManagerDto.setName(name);
+        keyManagerDto.setKeyManager(keyManager);
+        return keyManagerDto;
+    }
+
+    private void useGlobalAndTenantKeyManager() {
+        KeyManagerDto keyManagerDto = new KeyManagerDto();
+        keyManagerDto.setName("default");
+        keyManagerDto.setKeyManager(keyManager);
+        PowerMockito.when(KeyManagerHolder.getGlobalAndTenantKeyManagers(SAMPLE_TENANT_DOMAIN))
+                .thenReturn(Collections.singletonMap("default", keyManagerDto));
     }
 }
