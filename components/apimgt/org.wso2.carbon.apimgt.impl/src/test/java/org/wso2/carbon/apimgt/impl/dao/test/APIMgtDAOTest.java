@@ -2692,4 +2692,40 @@ public class APIMgtDAOTest {
             }
         }
     }
+
+    @Test
+    public void testAddRevokedJWTSignaturesRetriedBatchIsIdempotent() throws Exception {
+        String savedEventId = UUID.randomUUID().toString();
+        String newEventId = UUID.randomUUID().toString();
+        long expiryTime = System.currentTimeMillis() + 3600000L;
+        List<Object[]> firstBatch = new ArrayList<>();
+        firstBatch.add(new Object[]{savedEventId, "signature-1", "DEFAULT", expiryTime, -1234});
+        apiMgtDAO.addRevokedJWTSignatures(firstBatch);
+
+        // Retry of the same batch, now also carrying a row that was not saved before
+        List<Object[]> retriedBatch = new ArrayList<>();
+        retriedBatch.add(new Object[]{savedEventId, "signature-1", "DEFAULT", expiryTime, -1234});
+        retriedBatch.add(new Object[]{newEventId, "signature-2", "DEFAULT", expiryTime, -1234});
+        try {
+            apiMgtDAO.addRevokedJWTSignatures(retriedBatch);
+
+            try (Connection conn = APIMgtDBUtil.getConnection();
+                 PreparedStatement stmt = conn.prepareStatement(
+                         "SELECT COUNT(*) FROM AM_REVOKED_JWT WHERE UUID IN (?, ?)")) {
+                stmt.setString(1, savedEventId);
+                stmt.setString(2, newEventId);
+                try (ResultSet rs = stmt.executeQuery()) {
+                    rs.next();
+                    assertEquals(2, rs.getInt(1));
+                }
+            }
+        } finally {
+            try (Connection conn = APIMgtDBUtil.getConnection();
+                 PreparedStatement stmt = conn.prepareStatement("DELETE FROM AM_REVOKED_JWT WHERE UUID IN (?, ?)")) {
+                stmt.setString(1, savedEventId);
+                stmt.setString(2, newEventId);
+                stmt.executeUpdate();
+            }
+        }
+    }
 }

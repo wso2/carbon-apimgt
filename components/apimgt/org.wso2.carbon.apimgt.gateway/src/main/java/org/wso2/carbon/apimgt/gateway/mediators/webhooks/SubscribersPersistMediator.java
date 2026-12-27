@@ -40,8 +40,10 @@ import org.wso2.carbon.apimgt.gateway.handlers.throttling.APIThrottleConstants;
 import org.wso2.carbon.apimgt.gateway.internal.ServiceReferenceHolder;
 import org.wso2.carbon.apimgt.gateway.utils.WebhooksUtils;
 import org.wso2.carbon.apimgt.impl.APIConstants;
+import org.wso2.carbon.apimgt.impl.dto.WebhooksDTO;
 
 import java.io.IOException;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -79,7 +81,9 @@ public class SubscribersPersistMediator extends AbstractMediator {
             String apiContext = (String) messageContext.getProperty(RESTConstants.REST_API_CONTEXT);
             String apiVersion = (String) messageContext.getProperty(RESTConstants.SYNAPSE_REST_API_VERSION);
             String applicationID = (String) messageContext.getProperty(APIMgtGatewayConstants.APPLICATION_ID);
+            // Renewals of an existing subscription do not add a connection, so they are left to the event hub.
             if (APIConstants.Webhooks.SUBSCRIBE_MODE.equalsIgnoreCase(mode) &&
+                    !isExistingSubscription(applicationID, apiKey, topicName, callback, tenantDomain) &&
                     isThrottled(applicationID, apiKey, tenantDomain)) {
                 WebhooksUtils.handleThrottleOutMessage(messageContext);
                 return false;
@@ -106,6 +110,26 @@ public class SubscribersPersistMediator extends AbstractMediator {
         return ServiceReferenceHolder.getInstance().getSubscriptionsDataService().getThrottleStatus(appID, apiUUID,
                 tenantDomain);
     }
+
+    private boolean isExistingSubscription(String appID, String apiUUID, String topicName, String callback,
+                                           String tenantDomain) {
+        if (callback == null) {
+            return false;
+        }
+        List<WebhooksDTO> subscribers = ServiceReferenceHolder.getInstance().getSubscriptionsDataService()
+                .getSubscriptionsList(apiUUID + "_" + topicName, tenantDomain);
+        if (subscribers == null) {
+            return false;
+        }
+        for (WebhooksDTO subscriber : subscribers) {
+            if (callback.equals(subscriber.getCallbackURL()) && appID != null
+                    && appID.equals(subscriber.getAppID())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /**
      * This method is used to handle the response of the REST API request to persist data.
      *

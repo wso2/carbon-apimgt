@@ -43,6 +43,7 @@ import org.wso2.carbon.apimgt.gateway.internal.DataHolder;
 import org.wso2.carbon.apimgt.gateway.internal.ServiceReferenceHolder;
 import org.wso2.carbon.apimgt.gateway.utils.GatewayUtils;
 import org.wso2.carbon.apimgt.gateway.utils.TenantUtils;
+import org.wso2.carbon.apimgt.gateway.webhooks.WebhooksDataHolder;
 import org.wso2.carbon.apimgt.impl.APIConstants;
 import org.wso2.carbon.apimgt.impl.APIConstants.EventType;
 import org.wso2.carbon.apimgt.impl.APIConstants.PolicyType;
@@ -73,6 +74,7 @@ public class GatewayJMSMessageListener implements MessageListener, JMSConnection
     private static final Log log = LogFactory.getLog(GatewayJMSMessageListener.class);
     private final boolean debugEnabled = log.isDebugEnabled();
     private boolean refreshOnReconnect = false;
+    private boolean refreshWebhooksOnReconnect = false;
     private final InMemoryAPIDeployer inMemoryApiDeployer = new InMemoryAPIDeployer();
     private final EventHubConfigurationDto eventHubConfigurationDto = ServiceReferenceHolder.getInstance()
             .getAPIManagerConfiguration().getEventHubConfigurationDto();
@@ -86,6 +88,11 @@ public class GatewayJMSMessageListener implements MessageListener, JMSConnection
 
     public GatewayJMSMessageListener(boolean refreshOnReconnect) {
         this.refreshOnReconnect = refreshOnReconnect;
+    }
+
+    public GatewayJMSMessageListener(boolean refreshOnReconnect, boolean refreshWebhooksOnReconnect) {
+        this.refreshOnReconnect = refreshOnReconnect;
+        this.refreshWebhooksOnReconnect = refreshWebhooksOnReconnect;
     }
 
     public void onMessage(Message message) {
@@ -746,6 +753,10 @@ public class GatewayJMSMessageListener implements MessageListener, JMSConnection
 
     @Override
     public void onReconnect() {
+        if (refreshWebhooksOnReconnect) {
+            // Webhook subscribe/unsubscribe events published while disconnected are lost, so reload them.
+            WebhooksDataHolder.getInstance().refreshTenantSubscriptionStores();
+        }
         if (refreshOnReconnect) {
             log.info("Re-register gateway on reconnect.");
             gatewayNotifier.registerGateway();

@@ -42,6 +42,10 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Timer;
 import java.util.TimerTask;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.wso2.carbon.apimgt.impl.APIConstants.DigestAuthConstants.CHARSET;
 
@@ -51,11 +55,35 @@ import static org.wso2.carbon.apimgt.impl.APIConstants.DigestAuthConstants.CHARS
 public class RevokedJWTTokensRetriever extends TimerTask {
 
     private static final Log log = LogFactory.getLog(RevokedJWTTokensRetriever.class);
+    private static final long MAX_RETRY_DELAY = 300000;
+    private static final long DEFAULT_RETRY_DELAY = 1000;
+    private static final ScheduledExecutorService retryExecutor =
+            Executors.newSingleThreadScheduledExecutor(runnable -> {
+                Thread thread = new Thread(runnable, "RevokedJWTTokensRetriever");
+                thread.setDaemon(true);
+                return thread;
+            });
+    private static final AtomicBoolean retryScheduled = new AtomicBoolean(false);
+
+    private final long retryDelay;
+
+    public RevokedJWTTokensRetriever() {
+
+        this(0);
+    }
+
+    private RevokedJWTTokensRetriever(long retryDelay) {
+
+        this.retryDelay = retryDelay;
+    }
 
     @Override
     public void run() {
 
         log.debug("Starting web service based revoked JWT tokens retrieving process.");
+        if (retryDelay > 0) {
+            retryScheduled.set(false);
+        }
         loadRevokedJWTTokensFromWebService();
     }
 
@@ -88,7 +116,7 @@ public class RevokedJWTTokensRetriever extends TimerTask {
             if (responseString != null && !responseString.isEmpty()) {
                 return new Gson().fromJson(responseString, RevokedEventsDTO.class);
             }
-        } catch (IOException | DataLoadingException e) {
+        } catch (IOException | DataLoadingException | RuntimeException e) {
             log.error("Exception when retrieving revoked JWT tokens from remote endpoint ", e);
         }
         return null;
@@ -99,6 +127,7 @@ public class RevokedJWTTokensRetriever extends TimerTask {
         RevokedEventsDTO revokeConditionsDTO = retrieveRevokedJWTTokensData();
         if (revokeConditionsDTO == null) {
             log.error("Error while retrieving revoke conditions from web service");
+            scheduleRetry();
             return;
         }
         if (log.isDebugEnabled()) {
@@ -107,6 +136,40 @@ public class RevokedJWTTokensRetriever extends TimerTask {
         loadRevokedJWTTokens(revokeConditionsDTO);
         loadRevokedConsumerKeys(revokeConditionsDTO);
         loadRevokedUsers(revokeConditionsDTO);
+    }
+
+    /**
+     * Schedules another load with exponential backoff, since revocations missed here are not delivered again.
+     * Only one retry is kept pending at a time.
+     */
+    private void scheduleRetry() {
+
+        if (!retryScheduled.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            long nextDelay = retryDelay > 0 ? Math.min(retryDelay * 2, MAX_RETRY_DELAY)
+                    : Math.min(Math.max(getInitialRetryDelay(), 1), MAX_RETRY_DELAY);
+            log.info("Retrying revoked JWT tokens retrieval in " + nextDelay + " ms");
+            retryExecutor.schedule(new RevokedJWTTokensRetriever(nextDelay), nextDelay, TimeUnit.MILLISECONDS);
+        } catch (RuntimeException e) {
+            retryScheduled.set(false);
+            log.error("Error while scheduling revoked JWT tokens retrieval retry", e);
+        }
+    }
+
+    /**
+     * Reads the configured initial delay, falling back to a default so a missing configuration does not stop
+     * the retries.
+     */
+    private long getInitialRetryDelay() {
+
+        try {
+            return getEventHubConfiguration().getInitDelay();
+        } catch (RuntimeException e) {
+            log.warn("Could not read the event hub init delay, using " + DEFAULT_RETRY_DELAY + " ms", e);
+            return DEFAULT_RETRY_DELAY;
+        }
     }
 
     private void loadRevokedJWTTokens(RevokedEventsDTO revokedEventsDTO) {
