@@ -1,7 +1,7 @@
 /*
- * Copyright (c) 2022, WSO2 LLC. (http://www.wso2.com).
+ * Copyright (c) 2022-2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -116,6 +116,7 @@ public class CommonUtils {
         int tenantId = APIUtil.getInternalOrganizationId(api.getOrganization());
         String tenantDomain = APIUtil.getTenantDomainFromTenantId(tenantId);
         Set<Scope> sharedAPIScopes = new HashSet<>();
+        Set<String> validatedRoles = new HashSet<>();
 
         for (Scope scope : api.getScopes()) {
             String scopeName = scope.getKey();
@@ -154,7 +155,7 @@ public class CommonUtils {
             if (StringUtils.isBlank(scope.getDescription())) {
                 scope.setDescription("");
             }
-            validateScopeRoles(scope, username);
+            validateScopeRoles(scope, username, validatedRoles);
         }
 
         apiProvider.validateSharedScopes(sharedAPIScopes, tenantDomain);
@@ -163,11 +164,16 @@ public class CommonUtils {
     /**
      * @param scope    Scope whose roles should be validated
      * @param username Username
+     * @param validatedRoles Roles already validated for the API, which are not looked up again
      * @throws APIManagementException when role validation fails
      */
-    private static void validateScopeRoles(Scope scope, String username) throws APIManagementException {
+    private static void validateScopeRoles(Scope scope, String username, Set<String> validatedRoles)
+            throws APIManagementException {
         if (scope.getRoles() != null) {
             for (String aRole : scope.getRoles().split(",")) {
+                if (!validatedRoles.add(aRole.trim())) {
+                    continue;
+                }
                 boolean isValidRole = APIUtil.isRoleNameExist(username, aRole);
                 if (!isValidRole) {
                     throw new APIManagementException("Role '" + aRole + "' does not exist.",
