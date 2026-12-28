@@ -1,21 +1,19 @@
 /*
+ * Copyright (c) 2021-2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- *   Copyright (c) 2021, WSO2 Inc. (http://www.wso2.org) All Rights Reserved.
+ * Choreo Labs licenses this file to you under the Apache License,
+ * Version 2.0 (the "License"); you may not use this file except
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
- *   WSO2 Inc. licenses this file to you under the Apache License,
- *   Version 2.0 (the "License"); you may not use this file except
- *   in compliance with the License.
- *   You may obtain a copy of the License at
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
- *     http://www.apache.org/licenses/LICENSE-2.0
- *
- *  Unless required by applicable law or agreed to in writing,
- *  software distributed under the License is distributed on an
- *  "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
- *  KIND, either express or implied.  See the License for the
- *  specific language governing permissions and limitations
- *  under the License.
- *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
  */
 package org.wso2.carbon.apimgt.rest.api.publisher.v1.common.mappings;
 
@@ -1678,4 +1676,62 @@ public class PublisherCommonUtilsTest {
         assertTemplateScopesHaveRoles(captor.getValue().getUriTemplates(), "admin");
     }
 
+    @Test
+    public void testValidateScopesLooksUpEachRoleOnce() throws Exception {
+        mockScopeValidation();
+        PowerMockito.when(APIUtil.isRoleNameExist(Mockito.anyString(), Mockito.anyString())).thenReturn(true);
+
+        PublisherCommonUtils.validateScopes(apiWithScopes(scope("scope1", "admin,creator"), scope("scope2", "admin"),
+                scope("scope3", "creator, admin")));
+
+        PowerMockito.verifyStatic(APIUtil.class, Mockito.times(1));
+        APIUtil.isRoleNameExist(PROVIDER, "admin");
+        PowerMockito.verifyStatic(APIUtil.class, Mockito.times(1));
+        APIUtil.isRoleNameExist(PROVIDER, "creator");
+        PowerMockito.verifyStatic(APIUtil.class, Mockito.never());
+        APIUtil.isRoleNameExist(PROVIDER, " admin");
+    }
+
+    @Test
+    public void testValidateScopesRejectsMissingRole() throws Exception {
+        mockScopeValidation();
+        PowerMockito.when(APIUtil.isRoleNameExist(PROVIDER, "admin")).thenReturn(true);
+        PowerMockito.when(APIUtil.isRoleNameExist(PROVIDER, "missing_role")).thenReturn(false);
+
+        try {
+            PublisherCommonUtils.validateScopes(apiWithScopes(scope("scope1", "admin"),
+                    scope("scope2", "admin,missing_role")));
+            fail("Expected the scope with a missing role to be rejected");
+        } catch (APIManagementException e) {
+            Assert.assertEquals(ExceptionCodes.ROLE_OF_SCOPE_DOES_NOT_EXIST.getErrorCode(),
+                    e.getErrorHandler().getErrorCode());
+            Assert.assertTrue(e.getMessage().contains("missing_role"));
+        }
+    }
+
+    private APIProvider mockScopeValidation() throws Exception {
+        APIProvider apiProvider = Mockito.mock(APIProvider.class);
+        PowerMockito.mockStatic(RestApiCommonUtil.class);
+        PowerMockito.mockStatic(APIUtil.class);
+        when(RestApiCommonUtil.getLoggedInUsername()).thenReturn(PROVIDER);
+        when(RestApiCommonUtil.getProvider(PROVIDER)).thenReturn(apiProvider);
+        when(APIUtil.getInternalOrganizationId(ORGANIZATION)).thenReturn(-1234);
+        when(APIUtil.getTenantDomainFromTenantId(-1234)).thenReturn(ORGANIZATION);
+        return apiProvider;
+    }
+
+    private API apiWithScopes(Scope... scopes) {
+        API api = new API(new APIIdentifier(PROVIDER, "TestAPI", "1.0.0"));
+        api.setOrganization(ORGANIZATION);
+        api.setScopes(new LinkedHashSet<>(Arrays.asList(scopes)));
+        return api;
+    }
+
+    private Scope scope(String key, String roles) {
+        Scope scope = new Scope();
+        scope.setKey(key);
+        scope.setName(key);
+        scope.setRoles(roles);
+        return scope;
+    }
 }

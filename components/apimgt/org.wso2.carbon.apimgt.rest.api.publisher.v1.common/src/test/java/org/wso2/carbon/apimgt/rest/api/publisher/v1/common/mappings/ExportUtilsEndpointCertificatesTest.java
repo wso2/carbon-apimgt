@@ -35,6 +35,7 @@ import org.wso2.carbon.apimgt.api.dto.CertificateMetadataDTO;
 import org.wso2.carbon.apimgt.api.model.APIEndpointInfo;
 import org.wso2.carbon.apimgt.api.model.Backend;
 import org.wso2.carbon.apimgt.impl.certificatemgt.CertificateManagerImpl;
+import org.wso2.carbon.apimgt.impl.importexport.APIImportExportException;
 import org.wso2.carbon.apimgt.impl.importexport.ExportFormat;
 import org.wso2.carbon.apimgt.impl.importexport.ImportExportConstants;
 import org.wso2.carbon.apimgt.impl.importexport.utils.CommonUtil;
@@ -490,5 +491,38 @@ public class ExportUtilsEndpointCertificatesTest {
 
         Assert.assertFalse(certificatesFile(archivePath).exists());
         Assert.assertTrue(exportedCertificateFiles(archivePath).isEmpty());
+    }
+
+    private void assertAliasIsRejected(String alias) throws Exception {
+
+        registerCertificate(alias, DEFAULT_URL);
+        String archivePath = newArchive();
+        try {
+            ExportUtils.addEndpointCertificatesToArchive(archivePath, api(productionConfig(DEFAULT_URL)), null, null,
+                    TENANT_ID, ExportFormat.YAML);
+            Assert.fail("Certificate alias " + alias + " should have been rejected");
+        } catch (APIImportExportException e) {
+            Assert.assertTrue(e.getMessage().contains("Invalid certificate alias"));
+        }
+        // no certificate file is written for a rejected alias
+        Assert.assertTrue(exportedCertificateFiles(archivePath).isEmpty());
+    }
+
+    @Test
+    public void testAliasWithForwardSlashIsRejected() throws Exception {
+
+        assertAliasIsRejected("../../outside");
+    }
+
+    @Test
+    public void testAliasWithBackslashIsRejected() throws Exception {
+
+        assertAliasIsRejected("..\\outside");
+    }
+
+    @Test
+    public void testNullAliasIsRejected() throws Exception {
+
+        assertAliasIsRejected(null);
     }
 }
