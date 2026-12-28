@@ -63,6 +63,21 @@ public class OAS3ParserTest extends OASTestBase {
     }
 
     @Test
+    public void testGenerateMCPDefinitionDefaultAuthTypes() throws Exception {
+        API api = new API(new APIIdentifier("admin", "MCPServer", "1.0.0"));
+        api.setType(APISpecParserConstants.MCP_API);
+
+        OpenAPI definition = new OpenAPIV3Parser().readContents(
+                oas3Parser.generateAPIDefinition(new SwaggerData(api)), null, null).getOpenAPI();
+        PathItem mcpPath = definition.getPaths().get("/mcp");
+
+        Assert.assertEquals("None", mcpPath.getGet().getExtensions().get(APISpecParserConstants.SWAGGER_X_AUTH_TYPE));
+        // POST carries authenticated JSON-RPC requests, even though the unsupported SSE GET is unauthenticated.
+        Assert.assertEquals("Application & Application User",
+                mcpPath.getPost().getExtensions().get(APISpecParserConstants.SWAGGER_X_AUTH_TYPE));
+    }
+
+    @Test
     public void testUpdateAPIDefinition() throws Exception {
         String relativePath = "definitions" + File.separator + "oas3" + File.separator + "oas3Resources.json";
         String oas2Resources = IOUtils.toString(getClass().getClassLoader().getResourceAsStream(relativePath), "UTF-8");

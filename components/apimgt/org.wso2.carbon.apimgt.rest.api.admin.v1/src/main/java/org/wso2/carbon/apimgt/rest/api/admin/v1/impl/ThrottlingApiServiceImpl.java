@@ -1227,32 +1227,38 @@ public class ThrottlingApiServiceImpl implements ThrottlingApiService {
             throws ParseException, APIImportExportException, IOException {
 
         File importFolder = CommonUtil.createTempDirectory(null);
-        String uploadFileName = fileDetail == null ? null : fileDetail.getDataHandler().getName();
-        if (StringUtils.isEmpty(uploadFileName)) {
-            throw new APIImportExportException("Invalid file name. File name cannot be null or empty.");
+
+        try {
+            String uploadFileName = fileDetail == null ? null : fileDetail.getDataHandler().getName();
+            if (StringUtils.isEmpty(uploadFileName)) {
+                throw new APIImportExportException("Invalid file name. File name cannot be null or empty.");
+            }
+            // Validate file extension to prevent uploading unauthorized file types
+            String lowerCaseFileName = uploadFileName.toLowerCase();
+            boolean isYamlFile =
+                    lowerCaseFileName.endsWith(ImportExportConstants.YAML_EXTENSION) || lowerCaseFileName.endsWith(
+                            ImportExportConstants.YML_EXTENSION);
+            boolean isJsonFile = lowerCaseFileName.endsWith(ImportExportConstants.JSON_EXTENSION);
+            if (!isYamlFile && !isJsonFile) {
+                throw new APIImportExportException("Invalid file type. Only YAML and JSON files are allowed.");
+            }
+            String fileType = isYamlFile ?
+                    ImportExportConstants.EXPORT_POLICY_TYPE_YAML :
+                    ImportExportConstants.EXPORT_POLICY_TYPE_JSON;
+            // Validating the canonical path
+            String absolutePath = importFolder.getAbsolutePath() + File.separator + uploadFileName;
+            File targetFile = new File(absolutePath);
+            String canonicalPath = targetFile.getCanonicalPath();
+            String canonicalImportPath = importFolder.getCanonicalPath();
+            if (!canonicalPath.startsWith(canonicalImportPath + File.separator)) {
+                throw new APIImportExportException("Invalid file name.");
+            }
+            FileUtils.copyInputStreamToFile(uploadedInputStream, targetFile);
+            return preprocessImportedArtifact(absolutePath, fileType);
+        } finally {
+            // Remove the temporary import directory regardless of how the import ended
+            FileUtils.deleteQuietly(importFolder);
         }
-        // Validate file extension to prevent uploading unauthorized file types
-        String lowerCaseFileName = uploadFileName.toLowerCase();
-        boolean isYamlFile =
-                lowerCaseFileName.endsWith(ImportExportConstants.YAML_EXTENSION) || lowerCaseFileName.endsWith(
-                        ImportExportConstants.YML_EXTENSION);
-        boolean isJsonFile = lowerCaseFileName.endsWith(ImportExportConstants.JSON_EXTENSION);
-        if (!isYamlFile && !isJsonFile) {
-            throw new APIImportExportException("Invalid file type. Only YAML and JSON files are allowed.");
-        }
-        String fileType = isYamlFile ?
-                ImportExportConstants.EXPORT_POLICY_TYPE_YAML :
-                ImportExportConstants.EXPORT_POLICY_TYPE_JSON;
-        // Validating the canonical path
-        String absolutePath = importFolder.getAbsolutePath() + File.separator + uploadFileName;
-        File targetFile = new File(absolutePath);
-        String canonicalPath = targetFile.getCanonicalPath();
-        String canonicalImportPath = importFolder.getCanonicalPath();
-        if (!canonicalPath.startsWith(canonicalImportPath + File.separator)) {
-            throw new APIImportExportException("Invalid file name.");
-        }
-        FileUtils.copyInputStreamToFile(uploadedInputStream, targetFile);
-        return preprocessImportedArtifact(absolutePath, fileType);
     }
 
     /**
@@ -1264,19 +1270,17 @@ public class ThrottlingApiServiceImpl implements ThrottlingApiService {
      */
     private static ExportThrottlePolicyDTO preprocessImportedArtifact(String absolutePath, String fileType)
             throws IOException, ParseException {
-        ExportThrottlePolicyDTO importPolicy;
-        FileReader fileReader = new FileReader(absolutePath);
-        if (ImportExportConstants.EXPORT_POLICY_TYPE_YAML.equals(fileType)) {
-            ObjectMapper yamlMapper = new ObjectMapper(new YAMLFactory());
-            importPolicy = yamlMapper.readValue(fileReader, ExportThrottlePolicyDTO.class);
-        } else {
+        try (FileReader fileReader = new FileReader(absolutePath)) {
+            if (ImportExportConstants.EXPORT_POLICY_TYPE_YAML.equals(fileType)) {
+                ObjectMapper yamlMapper = new ObjectMapper(new YAMLFactory());
+                return yamlMapper.readValue(fileReader, ExportThrottlePolicyDTO.class);
+            }
             ObjectMapper mapper = new ObjectMapper();
             JSONParser parser = new JSONParser();
             Object obj = parser.parse(fileReader);
             JSONObject jsonObject = (JSONObject) obj;
-            importPolicy = mapper.convertValue(jsonObject, ExportThrottlePolicyDTO.class);
+            return mapper.convertValue(jsonObject, ExportThrottlePolicyDTO.class);
         }
-        return importPolicy;
     }
 
     /**

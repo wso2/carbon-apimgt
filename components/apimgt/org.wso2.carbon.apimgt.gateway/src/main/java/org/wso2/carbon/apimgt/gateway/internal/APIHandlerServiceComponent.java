@@ -675,6 +675,8 @@ public class APIHandlerServiceComponent {
         jedisPoolConfig.setMaxIdle(redisConfig.getMaxIdle());
         jedisPoolConfig.setMinIdle(redisConfig.getMinIdle());
         jedisPoolConfig.setTestOnBorrow(redisConfig.isTestOnBorrow());
+        jedisPoolConfig.setTestOnReturn(redisConfig.isTestOnReturn());
+        jedisPoolConfig.setTestWhileIdle(redisConfig.isTestWhileIdle());
         jedisPoolConfig.setBlockWhenExhausted(redisConfig.isBlockWhenExhausted());
         jedisPoolConfig.setMaxWaitMillis(redisConfig.getMaxWaitMillis());
         jedisPoolConfig.setMinEvictableIdleTimeMillis(redisConfig.getMinEvictableIdleTimeMillis());

@@ -18,6 +18,8 @@
 
 package org.wso2.carbon.apimgt.rest.api.store.v1.impl;
 
+import org.apache.commons.io.FileUtils;
+import org.apache.commons.io.IOUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
@@ -67,8 +69,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -89,6 +93,7 @@ import org.wso2.carbon.apimgt.rest.api.util.utils.RestApiUtil;
 
 import javax.ws.rs.core.MediaType;
 import javax.ws.rs.core.Response;
+import javax.ws.rs.core.StreamingOutput;
 
 public class ApisApiServiceImpl implements ApisApiService {
 
@@ -1092,7 +1097,9 @@ public class ApisApiServiceImpl implements ApisApiService {
                         swaggerDefinition);
                 //Create the sdk response.
                 File sdkFile = new File(sdkArtifacts.get("zipFilePath"));
-                return Response.ok(sdkFile, MediaType.APPLICATION_OCTET_STREAM_TYPE).header("Content-Disposition",
+                File sdkTempDirectory = new File(sdkArtifacts.get("tempDirectoryPath"));
+                StreamingOutput sdkStream = streamAndRemoveSdk(sdkFile, sdkTempDirectory);
+                return Response.ok(sdkStream, MediaType.APPLICATION_OCTET_STREAM_TYPE).header("Content-Disposition",
                         "attachment; filename=\"" + sdkArtifacts.get("zipFileName") + "\"" ).build();
             } catch (APIClientGenerationException e) {
                 String message = "Error generating client sdk for api: " + api.getName() + " for language: " + language;
@@ -1102,6 +1109,26 @@ public class ApisApiServiceImpl implements ApisApiService {
         String message = "Could not find an API for ID " + apiId;
         RestApiUtil.handleResourceNotFoundError(message, log);
         return null;
+    }
+
+    /**
+     * Creates the response body for a generated SDK. The archive is streamed to the client, and the temporary
+     * directory holding the generated SDK is removed once the body has been written, so nothing is left behind on
+     * disk even when the archive cannot be read.
+     *
+     * @param sdkArchive       Generated SDK archive
+     * @param sdkTempDirectory Temporary directory the SDK was generated in
+     * @return Response body that writes the archive
+     */
+    static StreamingOutput streamAndRemoveSdk(File sdkArchive, File sdkTempDirectory) {
+
+        return output -> {
+            try (InputStream sdkInputStream = Files.newInputStream(sdkArchive.toPath())) {
+                IOUtils.copy(sdkInputStream, output);
+            } finally {
+                FileUtils.deleteQuietly(sdkTempDirectory);
+            }
+        };
     }
 
     /**

@@ -126,11 +126,10 @@ import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileNotFoundException;
-import java.io.FileReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.math.BigDecimal;
-import java.net.URLConnection;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryIteratorException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
@@ -140,11 +139,15 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
+import javax.imageio.stream.ImageInputStream;
 import javax.validation.constraints.NotNull;
 
 import static org.wso2.carbon.apimgt.impl.importexport.ImportExportConstants.API_NAME_DELIMITER;
@@ -158,6 +161,18 @@ public class ImportUtils {
     public static final String OUT = "out";
     private static final Log log = LogFactory.getLog(ImportUtils.class);
     private static final String SOAPTOREST = "SoapToRest";
+    // Leading bytes that identify the raster image formats accepted as imported thumbnails
+    private static final byte[] PNG_SIGNATURE = {(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
+    private static final byte[] JPEG_SIGNATURE = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF};
+    private static final byte[] GIF_SIGNATURE = {0x47, 0x49, 0x46, 0x38};
+    private static final byte[] BMP_SIGNATURE = {0x42, 0x4D};
+    private static final byte[] RIFF_SIGNATURE = {0x52, 0x49, 0x46, 0x46};
+    private static final byte[] WEBP_SIGNATURE = {0x57, 0x45, 0x42, 0x50};
+    private static final int WEBP_SIGNATURE_OFFSET = 8;
+    // Same ceiling the publisher REST API applies to thumbnails uploaded directly
+    private static final long MAX_THUMBNAIL_BYTES = 1024 * 1024;
+    // Same ceiling the publisher REST API applies to the width and height of thumbnails uploaded directly
+    private static final int MAX_THUMBNAIL_DIMENSION = 4096;
     // Advanced endpoint config fields that Synapse parses as integers
     private static final String[] ENDPOINT_CONFIG_INTEGER_FIELDS = {APIConstants.ENDPOINT_CONFIG_SUSPEND_DURATION,
             APIConstants.ENDPOINT_CONFIG_RETRY_TIMEOUT, APIConstants.ENDPOINT_CONFIG_RETRY_DELAY};
@@ -357,23 +372,7 @@ public class ImportUtils {
             APIUtil.validateAPIEndpointConfig(importedApiDTO.getEndpointConfig(), importedApiDTO.getType().toString(),
                     importedApiDTO.getName());
             if (importedApiDTO.getEndpointConfig() instanceof Map) {
-                org.json.JSONObject endpointConfigObj =
-                        new org.json.JSONObject((Map) importedApiDTO.getEndpointConfig());
-                if (!APIConstants.ENDPOINT_TYPE_DEFAULT.equalsIgnoreCase(
-                        endpointConfigObj.optString(APIConstants.API_ENDPOINT_CONFIG_PROTOCOL_TYPE))) {
-                    ArrayList<String> endpointURLs = new ArrayList<>();
-                    APIUtil.extractURLsFromEndpointConfig(endpointConfigObj,
-                            APIConstants.API_DATA_PRODUCTION_ENDPOINTS, endpointURLs);
-                    APIUtil.extractURLsFromEndpointConfig(endpointConfigObj,
-                            APIConstants.API_DATA_SANDBOX_ENDPOINTS, endpointURLs);
-                    APIUtil.extractURLsFromEndpointConfig(endpointConfigObj,
-                            APIConstants.ENDPOINT_PRODUCTION_FAILOVERS, endpointURLs);
-                    APIUtil.extractURLsFromEndpointConfig(endpointConfigObj,
-                            APIConstants.ENDPOINT_SANDBOX_FAILOVERS, endpointURLs);
-                    for (String endpointURL : endpointURLs) {
-                        APIUtil.validateRemoteURL(endpointURL, tenantDomain);
-                    }
-                }
+                APIUtil.validateEndpointConfigURLs((Map) importedApiDTO.getEndpointConfig(), tenantDomain);
             }
 
             API targetApi = retrieveApiToOverwrite(importedApiDTO.getName(), importedApiDTO.getVersion(),
@@ -864,23 +863,8 @@ public class ImportUtils {
                     }
                     Backend oldBackend = existingBackends.get(0);
                     Backend importedBackend = importedBackends.get(0);
-                    org.json.JSONObject importedConfig =
-                            new org.json.JSONObject(importedBackend.getEndpointConfig());
-                    if (!APIConstants.ENDPOINT_TYPE_DEFAULT.equalsIgnoreCase(
-                            importedConfig.optString(APIConstants.API_ENDPOINT_CONFIG_PROTOCOL_TYPE))) {
-                        ArrayList<String> endpointURLs = new ArrayList<>();
-                        APIUtil.extractURLsFromEndpointConfig(importedConfig,
-                                APIConstants.API_DATA_PRODUCTION_ENDPOINTS, endpointURLs);
-                        APIUtil.extractURLsFromEndpointConfig(importedConfig,
-                                APIConstants.API_DATA_SANDBOX_ENDPOINTS, endpointURLs);
-                        APIUtil.extractURLsFromEndpointConfig(importedConfig,
-                                APIConstants.ENDPOINT_PRODUCTION_FAILOVERS, endpointURLs);
-                        APIUtil.extractURLsFromEndpointConfig(importedConfig,
-                                APIConstants.ENDPOINT_SANDBOX_FAILOVERS, endpointURLs);
-                        for (String endpointURL : endpointURLs) {
-                            APIUtil.validateRemoteURL(endpointURL, tenantDomain);
-                        }
-                    }
+                    APIUtil.validateEndpointConfigURLs(
+                            new org.json.JSONObject(importedBackend.getEndpointConfig()), tenantDomain);
                     Backend backend = new Backend(oldBackend);
                     backend.setEndpointConfig(importedBackend.getEndpointConfig());
                     String importedDefinition = importedBackend.getDefinition();
@@ -941,22 +925,7 @@ public class ImportUtils {
 
                     final JSONObject endpointObject =
                             (JSONObject) new JSONParser().parse(backend.getEndpointConfig());
-                    org.json.JSONObject endpointConfigObj = new org.json.JSONObject((Map) endpointObject);
-                    if (!APIConstants.ENDPOINT_TYPE_DEFAULT.equalsIgnoreCase(
-                            endpointConfigObj.optString(APIConstants.API_ENDPOINT_CONFIG_PROTOCOL_TYPE))) {
-                        ArrayList<String> endpointURLs = new ArrayList<>();
-                        APIUtil.extractURLsFromEndpointConfig(endpointConfigObj,
-                                APIConstants.API_DATA_PRODUCTION_ENDPOINTS, endpointURLs);
-                        APIUtil.extractURLsFromEndpointConfig(endpointConfigObj,
-                                APIConstants.API_DATA_SANDBOX_ENDPOINTS, endpointURLs);
-                        APIUtil.extractURLsFromEndpointConfig(endpointConfigObj,
-                                APIConstants.ENDPOINT_PRODUCTION_FAILOVERS, endpointURLs);
-                        APIUtil.extractURLsFromEndpointConfig(endpointConfigObj,
-                                APIConstants.ENDPOINT_SANDBOX_FAILOVERS, endpointURLs);
-                        for (String endpointURL : endpointURLs) {
-                            APIUtil.validateRemoteURL(endpointURL, tenantDomain);
-                        }
-                    }
+                    APIUtil.validateEndpointConfigURLs((Map) endpointObject, tenantDomain);
                     final Map<String, Object> endpointConfigMap =
                             (Map<String, Object>) endpointObject;
 
@@ -1480,7 +1449,7 @@ public class ImportUtils {
 
                         // An imported archive must meet the same policy as an endpoint created through the API.
                         // Validated here so a rejection is not reported as an encryption failure.
-                        validateRemoteEndpointURLs(apiEndpointInfo.getEndpointConfig(), tenantDomain);
+                        APIUtil.validateEndpointConfigURLs(apiEndpointInfo.getEndpointConfig(), tenantDomain);
 
                         try {
                             if (log.isDebugEnabled()) {
@@ -1532,40 +1501,6 @@ public class ImportUtils {
                     ? e.getErrorHandler()
                     : ExceptionCodes.ERROR_ADDING_API_ENDPOINTS;
             throw new APIManagementException("Error while adding API endpoints to API: " + apiUUID, e, errorHandler);
-        }
-    }
-
-    /**
-     * Validates every production and sandbox URL in an endpoint configuration against the network access control
-     * policy. Templated hosts and non-resolvable schemes are skipped inside
-     * {@link APIUtil#validateRemoteURL(String, String)}.
-     *
-     * @param endpointConfig the endpoint configuration map, may be null
-     * @param tenantDomain   tenant domain used to load tenant-level policy
-     * @throws APIManagementException if a URL is malformed or blocked by an access control policy
-     */
-    private static void validateRemoteEndpointURLs(Map endpointConfig, String tenantDomain)
-            throws APIManagementException {
-
-        if (endpointConfig == null) {
-            return;
-        }
-        org.json.JSONObject endpointConfigObj = new org.json.JSONObject(endpointConfig);
-        if (APIConstants.ENDPOINT_TYPE_DEFAULT.equalsIgnoreCase(
-                endpointConfigObj.optString(APIConstants.API_ENDPOINT_CONFIG_PROTOCOL_TYPE))) {
-            return;
-        }
-        ArrayList<String> endpointURLs = new ArrayList<>();
-        APIUtil.extractURLsFromEndpointConfig(endpointConfigObj, APIConstants.API_DATA_PRODUCTION_ENDPOINTS,
-                endpointURLs);
-        APIUtil.extractURLsFromEndpointConfig(endpointConfigObj, APIConstants.API_DATA_SANDBOX_ENDPOINTS,
-                endpointURLs);
-        APIUtil.extractURLsFromEndpointConfig(endpointConfigObj, APIConstants.ENDPOINT_PRODUCTION_FAILOVERS,
-                endpointURLs);
-        APIUtil.extractURLsFromEndpointConfig(endpointConfigObj, APIConstants.ENDPOINT_SANDBOX_FAILOVERS,
-                endpointURLs);
-        for (String endpointURL : endpointURLs) {
-            APIUtil.validateRemoteURL(endpointURL, tenantDomain);
         }
     }
 
@@ -3069,8 +3004,8 @@ public class ImportUtils {
         if (imageFolder.isDirectory() && fileArray != null) {
             //This loop locates the icon of the API
             for (File imageFile : fileArray) {
-                if (imageFile != null) {
-                    updateWithThumbnail(imageFile, apiTypeWrapper, apiProvider);
+                if (imageFile != null && imageFile.isFile()
+                        && updateWithThumbnail(imageFile, apiTypeWrapper, apiProvider)) {
                     //the loop is terminated after successfully locating the icon
                     break;
                 }
@@ -3084,44 +3019,163 @@ public class ImportUtils {
      * @param imageFile      Image file
      * @param apiTypeWrapper API or API Product to update
      * @param apiProvider    API Provider
+     * @return true if the file was set as the thumbnail, false if it was skipped because it is too large or its
+     * content is not a supported thumbnail type
      * @throws APIManagementException If an error occurs when uploading the thumbnail of the API/API Product
      */
-    private static void updateWithThumbnail(File imageFile, ApiTypeWrapper apiTypeWrapper, APIProvider apiProvider)
-            throws APIManagementException {
+    private static boolean updateWithThumbnail(File imageFile, ApiTypeWrapper apiTypeWrapper,
+                                               APIProvider apiProvider) throws APIManagementException {
 
         Identifier identifier = apiTypeWrapper.getId();
-        String fileName = imageFile.getName();
-        String mimeType = URLConnection.guessContentTypeFromName(fileName);
         String tenantDomain = RestApiCommonUtil.getLoggedInUserTenantDomain();
-        if (StringUtils.isBlank(mimeType)) {
-            try {
-                // Check whether the icon is in .json format (UI icons are stored as .json)
-                new JsonParser().parse(new FileReader(imageFile));
-                mimeType = APIConstants.APPLICATION_JSON_MEDIA_TYPE;
-            } catch (JsonParseException e) {
-                // Here the exceptions were handled and logged that may arise when parsing the .json file,
-                // and this will not break the flow of importing the API.
-                // If the .json is wrong or cannot be found the API import process will still be carried out.
-                log.error("Failed to read the thumbnail file. ", e);
-            } catch (FileNotFoundException e) {
-                log.error("Failed to find the thumbnail file. ", e);
-            }
+        if (imageFile.length() > MAX_THUMBNAIL_BYTES) {
+            log.warn("Skipping thumbnail file " + imageFile.getName() + " of API/API Product: "
+                    + identifier.getName() + " as it exceeds the maximum allowed thumbnail size of "
+                    + MAX_THUMBNAIL_BYTES + " bytes.");
+            return false;
         }
-        try (FileInputStream inputStream = new FileInputStream(imageFile.getAbsolutePath())) {
-            String apiOrApiProductId = (!apiTypeWrapper.isAPIProduct()) ?
-                    apiTypeWrapper.getApi().getUuid() :
-                    apiTypeWrapper.getApiProduct().getUuid();
-            PublisherCommonUtils.updateThumbnail(inputStream, mimeType, apiProvider, apiOrApiProductId, tenantDomain);
-        } catch (FileNotFoundException e) {
-            throw new APIManagementException("Icon for API/API Product: " + identifier.getName() + " is not found.", e,
-                    ExceptionCodes.from(ExceptionCodes.ERROR_UPLOADING_THUMBNAIL, identifier.getName(),
-                            identifier.getVersion()));
+        byte[] imageContent;
+        try {
+            imageContent = FileUtils.readFileToByteArray(imageFile);
         } catch (IOException e) {
             throw new APIManagementException(
                     "Failed to read the image file of API/API Product: " + identifier.getName() + " from the archive.",
                     e, ExceptionCodes
                     .from(ExceptionCodes.ERROR_UPLOADING_THUMBNAIL, identifier.getName(), identifier.getVersion()));
         }
+        // The media type is taken from the file content rather than the file name, so the type stored with the
+        // thumbnail always reflects what the file actually contains
+        String mimeType = detectThumbnailMediaType(imageContent);
+        if (mimeType == null) {
+            log.warn("Skipping thumbnail file " + imageFile.getName() + " of API/API Product: "
+                    + identifier.getName() + " as its content is not a supported image or icon type.");
+            return false;
+        }
+        // A matching signature only shows how the file starts, so an image is also decoded in full to make sure
+        // the whole file is a valid image of the detected type (for example not "BM" followed by HTML)
+        if (!APIConstants.APPLICATION_JSON_MEDIA_TYPE.equals(mimeType)
+                && !isValidThumbnailImage(imageContent, mimeType)) {
+            log.warn("Skipping thumbnail file " + imageFile.getName() + " of API/API Product: "
+                    + identifier.getName() + " as its content is not a valid " + mimeType + " image.");
+            return false;
+        }
+        String apiOrApiProductId = (!apiTypeWrapper.isAPIProduct()) ?
+                apiTypeWrapper.getApi().getUuid() :
+                apiTypeWrapper.getApiProduct().getUuid();
+        try (InputStream inputStream = new ByteArrayInputStream(imageContent)) {
+            PublisherCommonUtils.updateThumbnail(inputStream, mimeType, apiProvider, apiOrApiProductId, tenantDomain);
+        } catch (IOException e) {
+            throw new APIManagementException(
+                    "Failed to read the image file of API/API Product: " + identifier.getName() + " from the archive.",
+                    e, ExceptionCodes
+                    .from(ExceptionCodes.ERROR_UPLOADING_THUMBNAIL, identifier.getName(), identifier.getVersion()));
+        }
+        return true;
+    }
+
+    /**
+     * Detects the media type of an imported thumbnail from its content. Only the raster image formats accepted as
+     * thumbnails and the JSON format used for UI icons are recognised.
+     *
+     * @param content Content of the thumbnail file
+     * @return Detected media type, or null if the content is not a supported thumbnail type
+     */
+    private static String detectThumbnailMediaType(byte[] content) {
+
+        if (matchesSignature(content, PNG_SIGNATURE, 0)) {
+            return "image/png";
+        }
+        if (matchesSignature(content, JPEG_SIGNATURE, 0)) {
+            return "image/jpeg";
+        }
+        if (matchesSignature(content, GIF_SIGNATURE, 0)) {
+            return "image/gif";
+        }
+        if (matchesSignature(content, BMP_SIGNATURE, 0)) {
+            return "image/bmp";
+        }
+        if (matchesSignature(content, RIFF_SIGNATURE, 0)
+                && matchesSignature(content, WEBP_SIGNATURE, WEBP_SIGNATURE_OFFSET)) {
+            return "image/webp";
+        }
+        try {
+            // UI icons are stored as .json objects
+            JsonElement icon = JsonParser.parseString(new String(content, StandardCharsets.UTF_8));
+            if (icon != null && icon.isJsonObject()) {
+                return APIConstants.APPLICATION_JSON_MEDIA_TYPE;
+            }
+        } catch (JsonParseException e) {
+            if (log.isDebugEnabled()) {
+                log.debug("Thumbnail content could not be parsed as a JSON icon.", e);
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Checks that the content of an imported thumbnail decodes as an image of the given media type, with a width
+     * and height within the allowed limits. The dimensions are read from the image header before the image is
+     * decoded, so an image that would decode to a very large bitmap is rejected without being decoded.
+     *
+     * @param content   Content of the thumbnail file
+     * @param mediaType Media type detected from the content
+     * @return true if the content is a valid image of the media type, false otherwise, including when no image
+     * reader is available for the media type
+     */
+    private static boolean isValidThumbnailImage(byte[] content, String mediaType) {
+
+        Iterator<ImageReader> readers = ImageIO.getImageReadersByMIMEType(mediaType);
+        if (!readers.hasNext()) {
+            if (log.isDebugEnabled()) {
+                log.debug("No image reader is available to validate a thumbnail of type " + mediaType);
+            }
+            return false;
+        }
+        ImageReader reader = readers.next();
+        try (ImageInputStream imageInputStream = ImageIO.createImageInputStream(new ByteArrayInputStream(content))) {
+            if (imageInputStream == null) {
+                return false;
+            }
+            reader.setInput(imageInputStream, true, true);
+            int width = reader.getWidth(0);
+            int height = reader.getHeight(0);
+            if (width <= 0 || height <= 0 || width > MAX_THUMBNAIL_DIMENSION || height > MAX_THUMBNAIL_DIMENSION) {
+                if (log.isDebugEnabled()) {
+                    log.debug("Thumbnail dimensions " + width + "x" + height + " are outside the allowed limits");
+                }
+                return false;
+            }
+            return reader.read(0) != null;
+        } catch (IOException | RuntimeException e) {
+            // Image readers report malformed content with IOException and, for some inputs, runtime exceptions
+            if (log.isDebugEnabled()) {
+                log.debug("Thumbnail content could not be decoded as " + mediaType, e);
+            }
+            return false;
+        } finally {
+            reader.dispose();
+        }
+    }
+
+    /**
+     * Checks whether the given content carries the given byte signature at the given offset.
+     *
+     * @param content   Content to check
+     * @param signature Expected bytes
+     * @param offset    Position in the content at which the signature is expected
+     * @return true if the signature is present at the offset
+     */
+    private static boolean matchesSignature(byte[] content, byte[] signature, int offset) {
+
+        if (content == null || content.length < offset + signature.length) {
+            return false;
+        }
+        for (int i = 0; i < signature.length; i++) {
+            if (content[offset + i] != signature[i]) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**

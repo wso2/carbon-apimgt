@@ -1,20 +1,20 @@
 /*
-*  Copyright (c) 2005-2013, WSO2 Inc. (http://www.wso2.org) All Rights Reserved.
-*
-*  WSO2 Inc. licenses this file to you under the Apache License,
-*  Version 2.0 (the "License"); you may not use this file except
-*  in compliance with the License.
-*  You may obtain a copy of the License at
-*
-*    http://www.apache.org/licenses/LICENSE-2.0
-*
-* Unless required by applicable law or agreed to in writing,
-* software distributed under the License is distributed on an
-* "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
-* KIND, either express or implied.  See the License for the
-* specific language governing permissions and limitations
-* under the License.
-*/
+ * Copyright (c) 2005-2026, Choreo Labs LLC. (https://choreolabs.com).
+ *
+ * Choreo Labs licenses this file to you under the Apache License,
+ * Version 2.0 (the "License"); you may not use this file except
+ * in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
 
 package org.wso2.carbon.apimgt.impl;
 
@@ -1307,11 +1307,13 @@ class APIProviderImpl extends AbstractAPIManager implements APIProvider {
                     .collect(Collectors.toSet());
         }
 
+        if (log.isDebugEnabled()) {
+            log.debug("Checking if scopes: " + scopesToAdd + " exist in Key Manager for tenant: " + tenantDomain);
+        }
+        // Check all the scope keys together, so that each Key Manager lists its scopes at most once.
+        Set<String> scopesInKeyManager = getScopeKeysExistInKeyManager(scopesToAdd, tenantDomain);
         for (String scope : scopesToAdd) {
-            if (log.isDebugEnabled()) {
-                log.debug("Checking if scope: " + scope + " exists in Key Manager for tenant: " + tenantDomain);
-            }
-            if (isScopeKeyExistInKeyManager(scope, tenantDomain)) {
+            if (scopesInKeyManager.contains(scope)) {
                 if (!isCreateNewVersion) {
                     log.error("Scope: " + scope + " is already registered in Key Manager.");
                     throw new APIManagementException(ExceptionCodes.from(ExceptionCodes.SCOPE_ALREADY_REGISTERED,

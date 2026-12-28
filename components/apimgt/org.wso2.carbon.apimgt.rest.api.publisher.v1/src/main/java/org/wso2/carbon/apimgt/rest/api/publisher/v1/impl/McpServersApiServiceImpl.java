@@ -1,12 +1,12 @@
 /*
- * Copyright (c) 2025, WSO2 LLC (http://www.wso2.org) All Rights Reserved.
+ * Copyright (c) 2025-2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC licenses this file to you under the Apache License,
+ * Choreo Labs licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
- * you may obtain a copy of the License at
+ * You may obtain a copy of the License at
  *
- *   http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
@@ -2443,24 +2443,7 @@ public class McpServersApiServiceImpl implements McpServersApiService {
             } else if (endpointConfigObj instanceof String) {
                 endpointConfig = new org.json.JSONObject(endpointConfigObj.toString());
             }
-            if (endpointConfig != null) {
-                String tenantDomain = RestApiCommonUtil.getLoggedInUserTenantDomain();
-                if (!APIConstants.ENDPOINT_TYPE_DEFAULT.equalsIgnoreCase(
-                        endpointConfig.optString(APIConstants.API_ENDPOINT_CONFIG_PROTOCOL_TYPE))) {
-                    ArrayList<String> endpoints = new ArrayList<>();
-                    APIUtil.extractURLsFromEndpointConfig(endpointConfig,
-                            APIConstants.API_DATA_PRODUCTION_ENDPOINTS, endpoints);
-                    APIUtil.extractURLsFromEndpointConfig(endpointConfig,
-                            APIConstants.API_DATA_SANDBOX_ENDPOINTS, endpoints);
-                    APIUtil.extractURLsFromEndpointConfig(endpointConfig,
-                            APIConstants.ENDPOINT_PRODUCTION_FAILOVERS, endpoints);
-                    APIUtil.extractURLsFromEndpointConfig(endpointConfig,
-                            APIConstants.ENDPOINT_SANDBOX_FAILOVERS, endpoints);
-                    for (String endpoint : endpoints) {
-                        APIUtil.validateRemoteURL(endpoint, tenantDomain);
-                    }
-                }
-            }
+            APIUtil.validateEndpointConfigURLs(endpointConfig, RestApiCommonUtil.getLoggedInUserTenantDomain());
 
             String definition = backendAPIDTO.getDefinition();
             if (StringUtils.isNotBlank(definition)) {

@@ -1,17 +1,19 @@
 /*
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com)
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
+ * Choreo Labs licenses this file to you under the Apache License,
+ * Version 2.0 (the "License"); you may not use this file except
+ * in compliance with the License.
  * You may obtain a copy of the License at
  *
- *      http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
  */
 
 package org.wso2.carbon.apimgt.impl.utils;
@@ -718,6 +720,93 @@ public class APIUtilRefOptionsTest {
         APIUtil.extractURLsFromEndpointConfig(endpointConfig, APIConstants.API_DATA_PRODUCTION_ENDPOINTS, endpoints);
 
         Assert.assertEquals(java.util.Collections.singletonList("http://valid.example.com/api"), endpoints);
+    }
+
+    @Test
+    public void testValidateEndpointConfigURLsChecksFailoverEndpoints() throws Exception {
+        PowerMockito.spy(APIUtil.class);
+        PowerMockito.doReturn(null).when(APIUtil.class, "getTenantConfig", TENANT);
+        setPlatform(true, "deny", Arrays.asList("blocked.example.com"));
+
+        org.json.JSONObject endpointConfig = endpointConfig("http", "http://203.0.113.10/api");
+        org.json.JSONArray failovers = new org.json.JSONArray();
+        failovers.put(new org.json.JSONObject().put(APIConstants.API_DATA_URL, "http://blocked.example.com/api"));
+        endpointConfig.put(APIConstants.ENDPOINT_PRODUCTION_FAILOVERS, failovers);
+
+        try {
+            APIUtil.validateEndpointConfigURLs(endpointConfig, TENANT);
+            Assert.fail("A denied failover endpoint must be blocked");
+        } catch (APIManagementException e) {
+            Assert.assertEquals(ExceptionCodes.UNTRUSTED_URL.getErrorCode(), e.getErrorHandler().getErrorCode());
+        }
+    }
+
+    @Test
+    public void testValidateEndpointConfigURLsSkipsDefaultEndpointType() throws Exception {
+        PowerMockito.spy(APIUtil.class);
+        PowerMockito.doReturn(null).when(APIUtil.class, "getTenantConfig", TENANT);
+        setPlatform(true, "deny", Arrays.asList("blocked.example.com"));
+
+        // A dynamic (default) endpoint is resolved per request, so its config is not checked.
+        APIUtil.validateEndpointConfigURLs(
+                endpointConfig(APIConstants.ENDPOINT_TYPE_DEFAULT, "http://blocked.example.com/api"), TENANT);
+    }
+
+    @Test
+    public void testValidateEndpointConfigURLsAcceptsMapAndNull() throws Exception {
+        PowerMockito.spy(APIUtil.class);
+        PowerMockito.doReturn(null).when(APIUtil.class, "getTenantConfig", TENANT);
+        setPlatform(true, "deny", Arrays.asList("blocked.example.com"));
+
+        APIUtil.validateEndpointConfigURLs((java.util.Map) null, TENANT);
+        APIUtil.validateEndpointConfigURLs((org.json.JSONObject) null, TENANT);
+        APIUtil.validateEndpointConfigURLs(endpointConfig("http", "http://203.0.113.10/api").toMap(), TENANT);
+        try {
+            APIUtil.validateEndpointConfigURLs(
+                    endpointConfig("http", "http://blocked.example.com/api").toMap(), TENANT);
+            Assert.fail("A denied endpoint in a map config must be blocked");
+        } catch (APIManagementException e) {
+            Assert.assertEquals(ExceptionCodes.UNTRUSTED_URL.getErrorCode(), e.getErrorHandler().getErrorCode());
+        }
+    }
+
+    @Test
+    public void testHostPatternMatchingIsCaseInsensitiveAcrossRepeatedChecks() throws Exception {
+        PowerMockito.spy(APIUtil.class);
+        PowerMockito.doReturn(null).when(APIUtil.class, "getTenantConfig", TENANT);
+        setPlatform(true, "deny", Arrays.asList("*.Blocked.Example.com"));
+
+        // The second check reuses the compiled pattern and must give the same answer.
+        for (int i = 0; i < 2; i++) {
+            try {
+                APIUtil.validateRemoteURL("http://API.blocked.example.COM/resource", TENANT);
+                Assert.fail("A host matching a denied wildcard pattern must be blocked");
+            } catch (APIManagementException e) {
+                Assert.assertEquals(ExceptionCodes.UNTRUSTED_URL.getErrorCode(),
+                        e.getErrorHandler().getErrorCode());
+            }
+        }
+        APIUtil.validateRemoteURL("http://203.0.113.10/resource", TENANT);
+    }
+
+    @Test
+    public void testHostPatternCacheStaysBounded() throws Exception {
+        int limit = APIConstants.NetworkSecurityAccessControl.MAX_CACHED_HOST_PATTERNS;
+        for (int i = 0; i <= limit + 10; i++) {
+            java.util.regex.Pattern pattern = Whitebox.invokeMethod(APIUtil.class, "getHostPattern",
+                    "host" + i + ".example.com");
+            Assert.assertTrue(pattern.matcher("host" + i + ".example.com").matches());
+        }
+        java.util.Map<?, ?> cache = Whitebox.getInternalState(APIUtil.class, "HOST_PATTERN_CACHE");
+        Assert.assertTrue("Host pattern cache exceeded its limit: " + cache.size(), cache.size() <= limit);
+    }
+
+    private static org.json.JSONObject endpointConfig(String endpointType, String productionURL) {
+        org.json.JSONObject endpointConfig = new org.json.JSONObject();
+        endpointConfig.put(APIConstants.API_ENDPOINT_CONFIG_PROTOCOL_TYPE, endpointType);
+        endpointConfig.put(APIConstants.API_DATA_PRODUCTION_ENDPOINTS,
+                new org.json.JSONObject().put(APIConstants.API_DATA_URL, productionURL));
+        return endpointConfig;
     }
 
     private static void setPlatform(boolean enabled, String mode, java.util.List<String> hosts) {
