@@ -200,7 +200,7 @@ public class GatewayStartupListener extends AbstractAxis2ConfigurationContextObs
     public void completedServerStartup() {
         String migrationEnabled = System.getProperty(APIConstants.MIGRATE);
         if (migrationEnabled == null) {
-            new Thread(() -> {
+            Thread certSyncThread = new Thread(() -> {
                 // Tenant Loading
                 if (GatewayUtils.isTenantLoadingEnable()) {
                     try {
@@ -220,7 +220,8 @@ public class GatewayStartupListener extends AbstractAxis2ConfigurationContextObs
                 } catch (APIManagementException e) {
                     log.error(e);
                 }
-            }).start();
+            });
+            certSyncThread.start();
             SubscriptionDataHolder.getInstance()
                     .registerTenantSubscriptionStore(MultitenantConstants.SUPER_TENANT_DOMAIN_NAME);
             service.execute(() -> {
@@ -239,6 +240,19 @@ public class GatewayStartupListener extends AbstractAxis2ConfigurationContextObs
             }
             gatewayNotifier.registerGateway();
             gatewayNotifier.startHeartbeat();
+
+            // Wait for the certificate resync above to finish before deploying APIs and triggering the dynamic
+            // SSL profile reload, so the reload does not read the trust store while it is still being rewritten.
+            // No explicit timeout here: the resync's own certificate-retrieval call already bounds itself via
+            // its configured retry/timeout policy (see APIUtil#executeHTTPRequestWithRetries), so this always
+            // returns once that finishes rather than guessing at an outer duration.
+            try {
+                certSyncThread.join();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                log.warn("Interrupted while waiting for the certificate resync to complete before deploying "
+                        + "artifacts.", e);
+            }
 
             ServiceReferenceHolder.getInstance().addLoadedTenant(MultitenantConstants.SUPER_TENANT_DOMAIN_NAME);
             retrieveAndDeployArtifacts(MultitenantConstants.SUPER_TENANT_DOMAIN_NAME);

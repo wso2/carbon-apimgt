@@ -587,6 +587,18 @@ public class CertificateManagerImpl implements CertificateManager {
         touchSSLSenderConfigFile();
     }
 
+    /**
+     * Adds a batch of certificates - spanning possibly multiple organizations/tenants, with aliases already
+     * resolved (tenant-suffixed) by the caller - to the Gateway sender trust store in a single read-modify-write
+     * cycle, instead of one cycle per certificate.
+     *
+     * @param certificateMetadataDTOList certificates with already-resolved, final aliases.
+     */
+    public void addAllOrgCertificatesToGateway(List<CertificateMetadataDTO> certificateMetadataDTOList) {
+        certificateMgtUtils.deployOrgCertsToGatewaySenderInABatch(certificateMetadataDTOList);
+        touchSSLSenderConfigFile();
+    }
+
     @Override
     public boolean addAllCertificateToGateway(String certificate, String alias, int tenantId) {
         // Check whether the api is invoked via the APIGatewayAdmin service.
