@@ -25,6 +25,7 @@ import org.apache.axis2.engine.AxisConfiguration;
 import org.apache.commons.codec.binary.Base64;
 import org.apache.synapse.MessageContext;
 import org.apache.synapse.rest.RESTConstants;
+import org.apache.synapse.transport.nhttp.NhttpConstants;
 import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Test;
@@ -50,6 +51,7 @@ import org.wso2.carbon.registry.core.session.UserRegistry;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.Assert.fail;
 
@@ -321,6 +323,43 @@ public class GatewayUtilsTestCase {
         JWTClaimsSet jwtClaimsSet = new JWTClaimsSet.Builder().claim(APIConstants.JwtTokenConstants.TOKEN_TYPE,
                 APIConstants.JwtTokenConstants.API_KEY_TOKEN_TYPE).build();
         Assert.assertFalse(GatewayUtils.isInternalKey(jwtClaimsSet));
+    }
+
+    @Test
+    public void testGetQueryParamsKeepsValuesThatContainEquals() {
+        Map<String, String> queryParams = GatewayUtils.getQueryParams(
+                mockMessageContextWithUrlPostfix("/orders?filter=status=active&sig=YWJjZA=="));
+        Assert.assertNotNull(queryParams);
+        Assert.assertEquals("status=active", queryParams.get("filter"));
+        Assert.assertEquals("YWJjZA==", queryParams.get("sig"));
+    }
+
+    @Test
+    public void testGetQueryParamsDoesNotCarryValueToParamWithoutValue() {
+        Map<String, String> queryParams = GatewayUtils.getQueryParams(
+                mockMessageContextWithUrlPostfix("/orders?tier=gold&debug&empty="));
+        Assert.assertNotNull(queryParams);
+        Assert.assertEquals("gold", queryParams.get("tier"));
+        Assert.assertEquals("", queryParams.get("debug"));
+        Assert.assertEquals("", queryParams.get("empty"));
+        Assert.assertEquals(3, queryParams.size());
+    }
+
+    @Test
+    public void testGetQueryParamsSkipsEmptySegments() {
+        Map<String, String> queryParams = GatewayUtils.getQueryParams(
+                mockMessageContextWithUrlPostfix("/orders?a=1&&b=2&"));
+        Assert.assertNotNull(queryParams);
+        Assert.assertEquals("1", queryParams.get("a"));
+        Assert.assertEquals("2", queryParams.get("b"));
+        Assert.assertEquals(2, queryParams.size());
+    }
+
+    private org.apache.axis2.context.MessageContext mockMessageContextWithUrlPostfix(String urlPostfix) {
+        org.apache.axis2.context.MessageContext axis2MessageContext =
+                Mockito.mock(org.apache.axis2.context.MessageContext.class);
+        Mockito.when(axis2MessageContext.getProperty(NhttpConstants.REST_URL_POSTFIX)).thenReturn(urlPostfix);
+        return axis2MessageContext;
     }
 
 }
