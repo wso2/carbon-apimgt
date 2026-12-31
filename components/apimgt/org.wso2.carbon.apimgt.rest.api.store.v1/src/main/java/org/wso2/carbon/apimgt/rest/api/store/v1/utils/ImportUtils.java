@@ -220,7 +220,8 @@ public class ImportUtils {
                                         getThrottlingPolicy();
                                 // Checking whether the target tier is available
                                 if (isTierAvailable(targetTier, apiTypeWrapper) && apiTypeWrapper.getStatus() != null
-                                        && APIConstants.PUBLISHED.equals(apiTypeWrapper.getStatus())) {
+                                        && (APIConstants.PUBLISHED.equals(apiTypeWrapper.getStatus())
+                                        || APIConstants.PROTOTYPED.equals(apiTypeWrapper.getStatus()))) {
 
                                     apiConsumer.updateSubscription(apiTypeWrapper, userId, application,
                                             existingSubscribedAPI.getUUID(), existingSubscribedAPI.getTier().getName(),
@@ -266,7 +267,8 @@ public class ImportUtils {
                     String targetTier = subscribedAPI.getThrottlingPolicy();
                     // Checking whether the target tier is available
                     if (isTierAvailable(targetTier, apiTypeWrapper) && apiTypeWrapper.getStatus() != null
-                            && APIConstants.PUBLISHED.equals(apiTypeWrapper.getStatus())) {
+                            && (APIConstants.PUBLISHED.equals(apiTypeWrapper.getStatus())
+                            || APIConstants.PROTOTYPED.equals(apiTypeWrapper.getStatus()))) {
                         apiTypeWrapper.setTier(targetTier);
                         // Add subscription if update flag is not specified
                         // It will throw an error if subscriber already exists
@@ -278,7 +280,8 @@ public class ImportUtils {
                             apiConsumer.addSubscription(apiTypeWrapper, userId, application);
                         }
                     } else if (ignoreTier != null && ignoreTier && apiTypeWrapper.getStatus() != null
-                            && APIConstants.PUBLISHED.equals(apiTypeWrapper.getStatus())) {
+                            && (APIConstants.PUBLISHED.equals(apiTypeWrapper.getStatus())
+                            || APIConstants.PROTOTYPED.equals(apiTypeWrapper.getStatus()))) {
                         apiTypeWrapper.setTier(targetTier);
                         // Add subscription if update flag is not specified
                         // It will throw an error if subscriber already exists
